@@ -1,7 +1,7 @@
 import { app } from './app.js';
 import { syncSchema } from './shared/orm.js';
 import { UserService } from './user/user.service.js';
-import { User, UserType } from './user/user.entity.js';
+import { UserType } from './user/user.entity.js';
 
 await syncSchema(); //never in production
 
