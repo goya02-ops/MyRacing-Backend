@@ -1,4 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
+import { validateIdParam } from '../utils/validations.js';
 import { MembershipService } from './membership.service.js';
 import { handleControllerError } from '../shared/error.util.js';
 
@@ -47,6 +48,10 @@ const getCurrentMembership = async (req: Request, res: Response) => {
 
 async function getOne(req: Request, res: Response) {
   try {
+    if (!validateIdParam(req.params.id)) {
+      res.status(400).json({ message: 'ID inválido' });
+      return;
+    }
     const id = Number.parseInt(req.params.id as string);
     const membership = await MembershipService.findOne(id);
     res.status(200).json({ message: 'Membership found: ', data: membership });
@@ -68,6 +73,10 @@ async function add(req: Request, res: Response) {
 
 async function update(req: Request, res: Response) {
   try {
+    if (!validateIdParam(req.params.id)) {
+      res.status(400).json({ message: 'ID inválido' });
+      return;
+    }
     const id = Number.parseInt(req.params.id as string);
     const membership = await MembershipService.update(
       id,
@@ -83,6 +92,10 @@ async function update(req: Request, res: Response) {
 
 async function remove(req: Request, res: Response) {
   try {
+    if (!validateIdParam(req.params.id)) {
+      res.status(400).json({ message: 'ID inválido' });
+      return;
+    }
     const id = Number.parseInt(req.params.id as string);
     const membership = await MembershipService.remove(id);
     res

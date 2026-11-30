@@ -3,6 +3,8 @@
 import { orm } from '../shared/orm.js';
 import { Membership } from './membership.entity.js';
 import { currentMembership } from '../utils/currentMembership.js';
+import { ValidationError } from '../shared/validation-error.js';
+import { validateRequired } from '../utils/validations.js';
 
 export interface MembershipInput {
   dateFrom: Date | string;
@@ -21,6 +23,16 @@ export const MembershipService = {
   },
 
   async create(data: MembershipInput): Promise<Membership> {
+    const validationError = validateRequired(
+      data as unknown as Record<string, unknown>,
+      ['dateFrom', 'price'],
+    );
+    if (validationError) {
+      throw new ValidationError(validationError);
+    }
+    if (typeof data.price !== 'number' || Number.isNaN(data.price)) {
+      throw new ValidationError('price debe ser un número válido');
+    }
     const em = orm.em;
     const membership = em.create(Membership, data);
     await em.flush();
