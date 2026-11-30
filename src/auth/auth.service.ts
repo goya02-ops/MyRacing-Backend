@@ -221,6 +221,7 @@ export const AuthService = {
     user.password = await bcrypt.hash(newPassword, AUTH_CONFIG.BCRYPT_ROUNDS);
     await em.flush();
 
+    TokenService.revokeRefreshTokensForUser(user.id as number);
     TokenService.removeResetToken(token);
 
     logger.info('Password reset successfully', { userId: user.id });
