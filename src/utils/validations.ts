@@ -13,11 +13,14 @@ export function validateRequired(body: Record<string, unknown>, fields: string[]
 }
 
 export function validateIdParam(id: unknown): boolean {
-  if (typeof id !== 'string' && typeof id !== 'number') {
+  if (typeof id === 'number') {
+    return Number.isInteger(id) && id > 0;
+  }
+  if (typeof id !== 'string' || !/^\d+$/.test(id)) {
     return false;
   }
-  const parsed = Number.parseInt(String(id));
-  return !isNaN(parsed) && parsed > 0;
+  const parsed = Number.parseInt(id, 10);
+  return parsed > 0;
 }
 
 export function validateIsString(value: unknown, fieldName: string): string | null {
