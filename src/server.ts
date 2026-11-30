@@ -1,5 +1,6 @@
 import { app } from './app.js';
-import { syncSchema } from './shared/orm.js';
+import { syncSchema, orm } from './shared/orm.js';
+import { RequestContext } from '@mikro-orm/mysql';
 import { UserService } from './user/user.service.js';
 import { UserType } from './user/user.entity.js';
 
@@ -11,20 +12,22 @@ const seedAdminEmail = process.env.SEED_ADMIN_EMAIL;
 const seedAdminPassword = process.env.SEED_ADMIN_PASSWORD;
 if (seedAdminEmail && seedAdminPassword) {
   try {
-    const existing = await UserService.findByEmailOrUserName(
-      seedAdminEmail,
-      seedAdminEmail,
-    );
-    if (!existing) {
-      await UserService.create({
-        userName: 'seed_admin',
-        realName: 'Seed Admin',
-        email: seedAdminEmail,
-        password: seedAdminPassword,
-        type: UserType.ADMIN,
-      });
-      console.log(`Seeded admin user: ${seedAdminEmail}`);
-    }
+    await RequestContext.create(orm.em, async () => {
+      const existing = await UserService.findByEmailOrUserName(
+        seedAdminEmail,
+        seedAdminEmail,
+      );
+      if (!existing) {
+        await UserService.create({
+          userName: 'seed_admin',
+          realName: 'Seed Admin',
+          email: seedAdminEmail,
+          password: seedAdminPassword,
+          type: UserType.ADMIN,
+        });
+        console.log(`Seeded admin user: ${seedAdminEmail}`);
+      }
+    });
   } catch (error) {
     console.error('Failed to seed admin user:', error);
   }
