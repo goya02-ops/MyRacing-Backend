@@ -50,7 +50,6 @@ export const RaceService = {
           ],
         },
         {
-          populate: ['raceUsers'],
           orderBy: { raceDateTime: 'DESC' },
           limit: limitPrev,
         },
@@ -64,7 +63,6 @@ export const RaceService = {
           ],
         },
         {
-          populate: ['raceUsers'],
           orderBy: { raceDateTime: 'ASC' },
           limit: limitNext,
         },
