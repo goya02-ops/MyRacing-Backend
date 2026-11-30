@@ -1,6 +1,8 @@
 // BE-21: patrón service replicado de src/circuit (BE-20).
 import { orm } from '../shared/orm.js';
 import { Simulator } from './simulator.entity.js';
+import { ValidationError } from '../shared/validation-error.js';
+import { validateRequired } from '../utils/validations.js';
 
 export interface SimulatorInput {
   name: string;
@@ -24,6 +26,13 @@ export const SimulatorService = {
   },
 
   async create(data: SimulatorInput): Promise<Simulator> {
+    const validationError = validateRequired(
+      data as unknown as Record<string, unknown>,
+      ['name'],
+    );
+    if (validationError) {
+      throw new ValidationError(validationError);
+    }
     const em = orm.em;
     const simulator = em.create(Simulator, data);
     await em.flush();

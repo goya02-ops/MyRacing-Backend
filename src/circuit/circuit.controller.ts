@@ -1,4 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
+import { validateIdParam } from '../utils/validations.js';
 import { handleControllerError } from '../shared/error.util.js';
 import { CircuitService } from './circuit.service.js';
 
@@ -33,6 +34,10 @@ async function findAll(req: Request, res: Response) {
 
 async function findOne(req: Request, res: Response) {
   try {
+    if (!validateIdParam(req.params.id)) {
+      res.status(400).json({ message: 'ID inválido' });
+      return;
+    }
     const id = Number.parseInt(req.params.id as string);
     const circuit = await CircuitService.findOne(id);
     res.status(200).json({ message: 'Circuit found: ', data: circuit });
@@ -52,6 +57,10 @@ async function add(req: Request, res: Response) {
 
 async function update(req: Request, res: Response) {
   try {
+    if (!validateIdParam(req.params.id)) {
+      res.status(400).json({ message: 'ID inválido' });
+      return;
+    }
     const id = Number.parseInt(req.params.id as string);
     const circuit = await CircuitService.update(id, req.body.sanitizeInput);
     res.status(200).json({ message: 'Circuit class updated', data: circuit });
@@ -62,6 +71,10 @@ async function update(req: Request, res: Response) {
 
 async function remove(req: Request, res: Response) {
   try {
+    if (!validateIdParam(req.params.id)) {
+      res.status(400).json({ message: 'ID inválido' });
+      return;
+    }
     const id = Number.parseInt(req.params.id as string);
     const circuit = await CircuitService.remove(id);
     res.status(200).json({ message: 'Circuit class deleted', data: circuit });

@@ -7,6 +7,8 @@ import type { Rel } from '@mikro-orm/mysql';
 import { CircuitVersion } from './circuit-version.entity.js';
 import { Circuit } from '../circuit/circuit.entity.js';
 import { Simulator } from '../simulator/simulator.entity.js';
+import { ValidationError } from '../shared/validation-error.js';
+import { validateRequired, validateIdParam } from '../utils/validations.js';
 
 export interface CircuitVersionInput {
   status: string;
@@ -30,6 +32,18 @@ export const CircuitVersionService = {
   findOne: findOnePopulated,
 
   async create(data: CircuitVersionInput): Promise<CircuitVersion> {
+    const validationError = validateRequired(
+      data as unknown as Record<string, unknown>,
+      ['status', 'circuit', 'simulator'],
+    );
+    if (validationError) {
+      throw new ValidationError(validationError);
+    }
+    const circuitId = typeof data.circuit === 'object' ? data.circuit?.id ?? data.circuit : data.circuit;
+    const simulatorId = typeof data.simulator === 'object' ? data.simulator?.id ?? data.simulator : data.simulator;
+    if (!validateIdParam(circuitId) || !validateIdParam(simulatorId)) {
+      throw new ValidationError('circuit y simulator deben ser IDs válidos');
+    }
     const em = orm.em;
     const circuitVersion = em.create(CircuitVersion, data);
     await em.flush();
