@@ -12,7 +12,6 @@ interface RegisterInput {
   realName: string;
   email: string;
   password: string;
-  type?: UserType;
 }
 
 interface LoginInput {
@@ -30,7 +29,7 @@ interface AuthResult {
 
 export const AuthService = {
   async register(input: RegisterInput): Promise<AuthResult> {
-    const { userName, realName, email, password, type } = input;
+    const { userName, realName, email, password } = input;
 
     const validationError = validateRequired({ userName, email, password }, ['userName', 'email', 'password']);
     if (validationError) {
@@ -66,7 +65,7 @@ export const AuthService = {
       realName,
       email,
       password: hashedPassword,
-      type: type || UserType.COMMON,
+      type: UserType.COMMON,
     });
 
     await em.flush();
@@ -76,7 +75,8 @@ export const AuthService = {
     const accessToken = TokenService.generateAccessToken(user);
     const refreshToken = TokenService.generateRefreshToken(user);
 
-    const { password: _, ...userWithoutPassword } = user;
+    const userWithoutPassword = { ...user } as Record<string, unknown>;
+    delete userWithoutPassword.password;
 
     return {
       success: true,
@@ -116,7 +116,8 @@ export const AuthService = {
 
     logger.info('User logged in', { userId: user.id });
 
-    const { password: _, ...userWithoutPassword } = user;
+    const userWithoutPassword = { ...user } as Record<string, unknown>;
+    delete userWithoutPassword.password;
 
     return {
       success: true,
