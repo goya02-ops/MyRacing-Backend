@@ -1,6 +1,6 @@
 import 'reflect-metadata';
 import express from 'express';
-import { orm, syncSchema } from './shared/orm.js';
+import { orm } from './shared/orm.js';
 import { RequestContext } from '@mikro-orm/mysql';
 
 import { categoryRouter } from './category/category.routes.js';
@@ -15,12 +15,19 @@ import { raceRouter } from './race/race.routes.js';
 import { raceUserRouter } from './race-user/race-user.routes.js';
 import { authRouter } from './auth/auth.routes.js';
 import paymentRouter from './payment/payment.routes.js';
-import { errorHandler } from './shared/error-handler.middleware.js';
+import { errorHandler, notFoundHandler } from './shared/error-handler.middleware.js';
+import { URL_FRONTEND } from './shared/config.js';
+import { allowedOriginsFrom } from './shared/cors.js';
 import cors from 'cors';
 
-const app = express();
+export const app = express();
+// BE-26: no exponer que el server usa Express (fingerprinting -> menos info al atacante).
+app.disable('x-powered-by');
 app.use(express.json());
-app.use(cors());
+// BE-25: whitelist de origenes (URL_FRONTEND). Sin Origin (webhooks de MP,
+// server-to-server) el request sigue pasando; los navegadores de origenes no
+// listados no reciben Access-Control-Allow-Origin.
+app.use(cors({ origin: allowedOriginsFrom(URL_FRONTEND) }));
 
 app.use((req, res, next) => {
   RequestContext.create(orm.em, next);
@@ -39,15 +46,6 @@ app.use('/api/race-users', raceUserRouter);
 app.use('/api/payment', paymentRouter);
 app.use('/api/auth', authRouter);
 
+app.use(notFoundHandler);
+
 app.use(errorHandler);
-
-app.use((_, res) => {
-  res.status(404).json({ message: 'Not Found' });
-  return;
-});
-
-await syncSchema(); //never in production
-
-app.listen(3000, () => {
-  console.log('Server is running on port 3000');
-});

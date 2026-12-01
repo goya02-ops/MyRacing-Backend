@@ -1,10 +1,12 @@
 import crypto from 'crypto';
+import { WebhookSignatureValidator } from 'mercadopago';
 import { MERCADOPAGO_ACCESS_TOKEN } from '../shared/config.js';
 import type { PaymentRequest } from './payment.types.js';
 
 /**
  * Set en memoria para rastrear pagos en proceso.
- * Evita que el usuario envíe múltiples requests de pago simultáneamente.
+ * La clave es estable por usuario (`payment:<userId>`): evita que el mismo
+ * usuario envíe múltiples requests de pago simultáneamente.
  */
 const processingPayments = new Set<string>();
 
@@ -44,24 +46,58 @@ export function unlockPayment(key: string): void {
 }
 
 /**
- * Valida la firma HMAC del webhook de MercadoPago.
- * Utiliza el access token como clave secreta.
- *
- * @param body - Body raw del request
- * @param signature - Firma enviada en el header x-mp-signature
- * @returns true si la firma es válida
+ * Ventana máxima aceptada entre el `ts` de la firma y el reloj local.
+ * Mitiga replays: una firma válida pero vieja se rechaza.
  */
-export function validateMpSignature(body: unknown, signature: string): boolean {
-  if (!MERCADOPAGO_ACCESS_TOKEN) {
+export const WEBHOOK_TOLERANCE_SECONDS = 300;
+
+/**
+ * Valida la firma oficial del webhook de MercadoPago con el validador del SDK.
+ *
+ * La key del HMAC es `MERCADOPAGO_ACCESS_TOKEN` (el de las credenciales).
+ * Sin token se rechaza (fail-closed). Se lee `process.env` en cada llamada
+ * para aplicar sin reiniciar; el import de config queda como fallback.
+ *
+ * Se exige una ventana temporal de `WEBHOOK_TOLERANCE_SECONDS`: el SDK
+ * compara el `ts` del header contra `now` y rechaza lo que caiga fuera
+ * (replay o clock drift excesivo). `now` por defecto es `Date.now` y solo
+ * existe como parámetro para volver determinísticos los tests.
+ *
+ * Nunca lanza: ante cualquier fallo (headers ausentes, firma malformada,
+ * mismatch, ts fuera de ventana, error del SDK) retorna `false`.
+ *
+ * @param input - Valores crudos de `x-signature`, `x-request-id` y `data.id`
+ * @param now - Reloj en ms para la ventana temporal (default `Date.now`)
+ * @returns true si la firma oficial es válida y vigente
+ */
+export function validateWebhookSignature(
+  input: {
+    xSignature: string | undefined;
+    xRequestId: string | undefined;
+    dataId: string | undefined;
+  },
+  now: () => number = Date.now,
+): boolean {
+  const secret =
+    process.env.MERCADOPAGO_ACCESS_TOKEN || MERCADOPAGO_ACCESS_TOKEN;
+
+  if (!secret) {
     return false;
   }
 
-  const expected = crypto
-    .createHmac('sha256', MERCADOPAGO_ACCESS_TOKEN)
-    .update(JSON.stringify(body))
-    .digest('hex');
-
-  return crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected));
+  try {
+    WebhookSignatureValidator.validate({
+      xSignature: input.xSignature,
+      xRequestId: input.xRequestId,
+      dataId: input.dataId,
+      secret,
+      toleranceSeconds: WEBHOOK_TOLERANCE_SECONDS,
+      now,
+    });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**

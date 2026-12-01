@@ -1,4 +1,5 @@
 import { Request, Response } from 'express';
+import type { AuthenticatedRequest } from '../auth/auth.middleware.js';
 import { orm } from '../shared/orm.js';
 import { User } from '../user/user.entity.js';
 import { handleControllerError } from '../shared/error.util.js';
@@ -18,7 +19,7 @@ import { sanitizePaymentInput } from './payment.utils.js';
  * Response: preferenceId para el checkout
  */
 export async function createPreferenceHandler(
-  req: Request,
+  req: AuthenticatedRequest,
   res: Response,
 ): Promise<void> {
   try {
@@ -69,7 +70,7 @@ export async function createPreferenceHandler(
  * Response: Estado del pago (approved/rejected/pending)
  */
 export async function processPaymentHandler(
-  req: Request,
+  req: AuthenticatedRequest,
   res: Response,
 ): Promise<void> {
   try {
@@ -123,7 +124,6 @@ export async function processPaymentHandler(
         status: 'rejected',
         message: 'Payment rejected',
         paymentId: payment.id,
-        reason: payment.status_detail,
       });
       return;
     }
@@ -147,7 +147,7 @@ export async function processPaymentHandler(
  * Response: Estado actual del pago
  */
 export async function checkPaymentStatusHandler(
-  req: Request,
+  req: AuthenticatedRequest,
   res: Response,
 ): Promise<void> {
   try {
@@ -172,7 +172,7 @@ export async function checkPaymentStatusHandler(
     res.status(200).json({
       status: payment.status,
       message: 'Payment status',
-      data: payment,
+      paymentId: payment.id,
     });
   } catch (error) {
     handleControllerError(error, res);
@@ -190,8 +190,11 @@ export async function receiveWebhookHandler(
   req: Request,
   res: Response,
 ): Promise<void> {
-  // Procesar webhook (validación de firma dentro del service)
-  await handleWebhookService(req.body);
+  // Procesar webhook (validación de firma oficial dentro del service)
+  await handleWebhookService(req.body, {
+    headers: req.headers as Record<string, string | string[] | undefined>,
+    query: req.query as Record<string, unknown>,
+  });
 
   // Siempre responder 200 a MP
   res.sendStatus(200);
