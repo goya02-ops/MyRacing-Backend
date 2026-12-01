@@ -1,12 +1,15 @@
-// BE-22: patrón service replicado de Familia A/B. Las reglas de negocio que
-// el controller resolvía con `res.status(400)` ahora se lanzan como
-// ValidationError y `handleControllerError` las mapea a 400 con el mismo
-// mensaje.
+// Las reglas de negocio se lanzan como ValidationError y
+// `handleControllerError` las mapea a 400 con el mismo mensaje.
+import bcrypt from 'bcrypt';
 import { orm } from '../shared/orm.js';
 import { ValidationError } from '../shared/validation-error.js';
 import type { Pagination } from '../shared/pagination.js';
 import { User, type UserType } from './user.entity.js';
 import { isValidEmail, validateRequired } from '../utils/validations.js';
+import {
+  AUTH_CONFIG,
+  PASSWORD_TOO_SHORT_MESSAGE,
+} from '../auth/auth.constants.js';
 
 export interface UserInput {
   userName: string;
@@ -15,6 +18,23 @@ export interface UserInput {
   password: string;
   // La entity lo define como Enum no anulable: omitirlo hoy responde 500.
   type: UserType;
+}
+
+// Único punto por donde una password entra a la DB desde users: valida el
+// mínimo (el mismo del registro) y la guarda hasheada, nunca en texto plano.
+async function withHashedPassword<T extends Partial<UserInput>>(
+  data: T,
+): Promise<T> {
+  if (data.password === undefined) {
+    return data;
+  }
+
+  if (data.password.length < AUTH_CONFIG.MIN_PASSWORD_LENGTH) {
+    throw new ValidationError(PASSWORD_TOO_SHORT_MESSAGE);
+  }
+
+  const password = await bcrypt.hash(data.password, AUTH_CONFIG.BCRYPT_ROUNDS);
+  return { ...data, password };
 }
 
 export const UserService = {
@@ -66,9 +86,7 @@ export const UserService = {
       throw new ValidationError('userName debe tener al menos 3 caracteres');
     }
 
-    if (!data.password || data.password.length < 6) {
-      throw new ValidationError('La contraseña debe tener al menos 6 caracteres');
-    }
+    const input = await withHashedPassword(data);
 
     const em = orm.em;
 
@@ -82,7 +100,7 @@ export const UserService = {
       );
     }
 
-    const user = em.create(User, data);
+    const user = em.create(User, input);
     await em.flush();
     return user;
   },
@@ -95,7 +113,7 @@ export const UserService = {
       throw new ValidationError('El formato del email es inválido');
     }
 
-    em.assign(user, data);
+    em.assign(user, await withHashedPassword(data));
     await em.flush();
     return user;
   },
@@ -112,7 +130,7 @@ export const UserService = {
       throw new ValidationError('El formato del email es inválido');
     }
 
-    const sanitizedInput = { ...data };
+    const sanitizedInput = await withHashedPassword({ ...data });
     delete sanitizedInput.type;
 
     em.assign(user, sanitizedInput);

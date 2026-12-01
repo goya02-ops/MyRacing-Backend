@@ -19,7 +19,7 @@ import {
   type CatalogIds,
 } from './test/fixtures.js';
 
-// BE-22: la Familia C (user, race, combination) migra al patrón service. Las
+// La Familia C (user, race, combination) migra al patrón service. Las
 // reglas de negocio que el controller resolvía con `res.status(400)` ahora se
 // lanzan como ValidationError y `handleControllerError` las mapea a 400 con el
 // mismo mensaje. Los tests de integración HTTP existentes (combination.test,
@@ -28,7 +28,7 @@ function inContext<T>(fn: () => Promise<T>): Promise<T> {
   return RequestContext.create(orm.em, fn);
 }
 
-describe('Familia C: UserService (BE-22)', () => {
+describe('Familia C: UserService', () => {
   const suffix = `be22u_${Date.now()}`;
   const userIds: number[] = [];
   let userSeq = 0;
@@ -40,9 +40,9 @@ describe('Familia C: UserService (BE-22)', () => {
     const user = await inContext(() =>
       UserService.create({
         userName: `${suffix}_name_${userSeq}`,
-        realName: 'BE-22 user',
+        realName: 'Familia C user',
         email: `${suffix}_${userSeq}@example.com`,
-        password: 'secret1',
+        password: 'secret12',
         type: UserType.COMMON,
         ...overrides,
       }),
@@ -71,7 +71,7 @@ describe('Familia C: UserService (BE-22)', () => {
         userName: `${suffix}_dup`,
         realName: 'otro',
         email: user.email,
-        password: 'secret1',
+        password: 'secret12',
       }),
     ).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ValidationError);
@@ -96,7 +96,7 @@ describe('Familia C: UserService (BE-22)', () => {
           userName: `${suffix}_x`,
           realName: 'x',
           email: 'no-es-email',
-          password: 'secret1',
+          password: 'secret12',
         }),
       ),
     ).rejects.toThrow('El formato del email es inválido');
@@ -107,7 +107,7 @@ describe('Familia C: UserService (BE-22)', () => {
           userName: 'ab',
           realName: 'x',
           email: 'a@b.c',
-          password: 'secret1',
+          password: 'secret12',
         }),
       ),
     ).rejects.toThrow('userName debe tener al menos 3 caracteres');
@@ -121,7 +121,7 @@ describe('Familia C: UserService (BE-22)', () => {
           password: 'abc',
         }),
       ),
-    ).rejects.toThrow('La contraseña debe tener al menos 6 caracteres');
+    ).rejects.toThrow('La contraseña debe tener al menos 8 caracteres');
   });
 
   it('4. findOne devuelve el usuario y con id inexistente lanza NotFoundError', async () => {
@@ -174,7 +174,7 @@ describe('Familia C: UserService (BE-22)', () => {
   });
 });
 
-describe('Familia C: RaceService (BE-22)', () => {
+describe('Familia C: RaceService', () => {
   const DATE_FROM = '2026-01-01T00:00:00.000Z';
   const DATE_TO = '2026-01-01T04:00:00.000Z';
   const RACE_AT = '2026-01-01T02:00:00.000Z';
@@ -263,7 +263,7 @@ describe('Familia C: RaceService (BE-22)', () => {
     ).rejects.toThrow('Campo requerido: registrationDeadline');
   });
 
-  it('3. update valida SIEMPRE la entidad fusionada (regresión BE-17)', async () => {
+  it('3. update valida SIEMPRE la entidad fusionada (regresión)', async () => {
     await expect(
       inContext(() =>
         RaceService.update(raceId, {
@@ -323,7 +323,7 @@ describe('Familia C: RaceService (BE-22)', () => {
   });
 });
 
-describe('Familia C: CombinationService (BE-22)', () => {
+describe('Familia C: CombinationService', () => {
   let catalog: CatalogIds;
   let otherCatalog: CatalogIds;
   const combinationIds: number[] = [];
