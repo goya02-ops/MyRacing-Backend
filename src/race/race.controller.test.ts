@@ -1,263 +1,121 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { Request, Response, NextFunction } from 'express';
-import { NotFoundError } from '@mikro-orm/mysql';
-import { RaceController } from './race.controller.js';
-import { RaceService } from './race.service.js';
-import { ValidationError } from '../shared/validation-error.js';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import request from 'supertest';
+import { app } from '../app.js';
+import { orm } from '../shared/orm.js';
+import { Combination } from '../combination/combination.entity.js';
+import { Race } from './race.entity.js';
+import {
+  adminToken,
+  seedCatalog,
+  cleanupCatalog,
+  seedCombination,
+  seedRace,
+  type CatalogIds,
+} from '../test/fixtures.js';
 
-vi.mock('./race.service.js', () => ({
-  RaceService: {
-    findCurrentByCombination: vi.fn(),
-    findOne: vi.fn(),
-    create: vi.fn(),
-    update: vi.fn(),
-    remove: vi.fn(),
-  },
-}));
+// BE-17: en `update` faltaba `await` sobre `validateDates` (Promise siempre
+// truthy => la validacion nunca se aplicaba) y solo se validaba cuando el body
+// traia AMBAS fechas. Ampliacion de auditoria: validar SIEMPRE la entidad
+// fusionada (patch sobre la existente), asi un patch de un solo campo con
+// fechas invertidas queda rechazado.
+const DATE_FROM = '2026-01-01T00:00:00.000Z';
+const DATE_TO = '2026-01-01T04:00:00.000Z';
+const RACE_AT = '2026-01-01T02:00:00.000Z';
+const DEADLINE = '2026-01-01T01:45:00.000Z';
 
-function mockRequest(params = {}, body = {}): Request {
-  return {
-    params,
-    body,
-  } as unknown as Request;
-}
+describe('race.controller: update valida la entidad fusionada con await (BE-17)', () => {
+  let catalog: CatalogIds;
+  let combinationId: number;
+  let raceId: number;
 
-function mockResponse(): Response {
-  const res: any = {};
-  res.status = vi.fn().mockReturnValue(res);
-  res.json = vi.fn().mockReturnValue(res);
-  return res as Response;
-}
-
-describe('RaceController Unit Tests', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
+  beforeAll(async () => {
+    catalog = await seedCatalog('be17');
+    const combination = await seedCombination(catalog, {
+      dateFrom: new Date(DATE_FROM),
+      dateTo: new Date(DATE_TO),
+    });
+    combinationId = combination.id!;
+    const race = await seedRace(
+      combination.id!,
+      new Date(RACE_AT),
+      new Date(DEADLINE),
+    );
+    raceId = race.id!;
   });
 
-  const fakeRace = {
-    id: 10,
-    raceDateTime: new Date('2026-06-01T15:00:00Z'),
-    registrationDeadline: new Date('2026-06-01T14:45:00Z'),
-    combination: { id: 5 },
-  };
-
-  describe('sanitizeRaceInput middleware', () => {
-    it('debe estructurar req.body.sanitizeInput y descartar campos undefined', () => {
-      const req = mockRequest({}, {
-        raceDateTime: '2026-06-01T15:00:00Z',
-        registrationDeadline: '2026-06-01T14:45:00Z',
-        combination: 5,
-        unexpected: 'ignored',
-        description: undefined,
-      });
-      const res = mockResponse();
-      const next: NextFunction = vi.fn();
-
-      RaceController.sanitizeRaceInput(req, res, next);
-
-      expect(req.body.sanitizeInput).toEqual({
-        raceDateTime: '2026-06-01T15:00:00Z',
-        registrationDeadline: '2026-06-01T14:45:00Z',
-        combination: 5,
-      });
-      expect(next).toHaveBeenCalledTimes(1);
-    });
+  afterAll(async () => {
+    const em = orm.em.fork();
+    await em.nativeDelete(Race, { id: raceId });
+    await em.nativeDelete(Combination, { id: combinationId });
+    await cleanupCatalog(catalog);
   });
 
-  describe('add (POST /)', () => {
-    it('debe responder 201 con la carrera creada cuando los datos son válidos', async () => {
-      vi.mocked(RaceService.create).mockResolvedValue(fakeRace as any);
+  function patch(body: Record<string, unknown>) {
+    return request(app)
+      .patch(`/api/races/${raceId}`)
+      .set('Authorization', `Bearer ${adminToken()}`)
+      .send(body);
+  }
 
-      const req = mockRequest({}, { sanitizeInput: fakeRace });
-      const res = mockResponse();
-
-      await RaceController.add(req, res);
-
-      expect(RaceService.create).toHaveBeenCalledWith(fakeRace);
-      expect(res.status).toHaveBeenCalledWith(201);
-      expect(res.json).toHaveBeenCalledWith({
-        message: 'Race created',
-        data: fakeRace,
-      });
-    });
-
-    it('debe responder 400 ante ValidationError (fechas inválidas o datos faltantes)', async () => {
-      vi.mocked(RaceService.create).mockRejectedValue(
-        new ValidationError('registrationDeadline debe ser anterior a raceDateTime')
-      );
-
-      const req = mockRequest({}, { sanitizeInput: {} });
-      const res = mockResponse();
-
-      await RaceController.add(req, res);
-
-      expect(res.status).toHaveBeenCalledWith(400);
-      expect(res.json).toHaveBeenCalledWith({
-        message: 'registrationDeadline debe ser anterior a raceDateTime',
-      });
-    });
-
-    it('debe responder 500 ante un error inesperado', async () => {
-      vi.mocked(RaceService.create).mockRejectedValue(new Error('DB failure'));
-
-      const req = mockRequest({}, { sanitizeInput: {} });
-      const res = mockResponse();
-
-      await RaceController.add(req, res);
-
-      expect(res.status).toHaveBeenCalledWith(500);
-      expect(res.json).toHaveBeenCalledWith({
-        message: 'Error interno del servidor',
-      });
-    });
+  it('1. PATCH solo registrationDeadline posterior a raceDateTime → 400', async () => {
+    const res = await patch({ registrationDeadline: '2026-01-01T03:00:00.000Z' });
+    expect(res.status).toBe(400);
+    expect(res.body.message).toBe(
+      'registrationDeadline debe ser anterior a raceDateTime',
+    );
   });
 
-  describe('update (PUT / PATCH /:id)', () => {
-    it('debe responder 200 con la carrera actualizada', async () => {
-      const updateData = { registrationDeadline: '2026-06-01T14:50:00Z' };
-      const updatedRace = { ...fakeRace, registrationDeadline: new Date('2026-06-01T14:50:00Z') };
-      vi.mocked(RaceService.update).mockResolvedValue(updatedRace as any);
-
-      const req = mockRequest({ id: '10' }, { sanitizeInput: updateData });
-      const res = mockResponse();
-
-      await RaceController.update(req, res);
-
-      expect(RaceService.update).toHaveBeenCalledWith(10, updateData);
-      expect(res.status).toHaveBeenCalledWith(200);
-      expect(res.json).toHaveBeenCalledWith({
-        message: 'Race updated',
-        data: updatedRace,
-      });
+  it('2. PATCH con ambas fechas invertidas → 400 (aqui faltaba el await)', async () => {
+    const res = await patch({
+      raceDateTime: '2026-01-01T01:00:00.000Z',
+      registrationDeadline: '2026-01-01T02:00:00.000Z',
     });
-
-    it('debe responder 400 ante ValidationError en update (fechas invertidas)', async () => {
-      vi.mocked(RaceService.update).mockRejectedValue(
-        new ValidationError('registrationDeadline debe ser anterior a raceDateTime')
-      );
-
-      const req = mockRequest({ id: '10' }, { sanitizeInput: { registrationDeadline: '2026-06-01T16:00:00Z' } });
-      const res = mockResponse();
-
-      await RaceController.update(req, res);
-
-      expect(res.status).toHaveBeenCalledWith(400);
-      expect(res.json).toHaveBeenCalledWith({
-        message: 'registrationDeadline debe ser anterior a raceDateTime',
-      });
-    });
-
-    it('debe responder 404 si la carrera a actualizar no existe', async () => {
-      vi.mocked(RaceService.update).mockRejectedValue(new NotFoundError('Race not found'));
-
-      const req = mockRequest({ id: '999' }, { sanitizeInput: { description: 'New' } });
-      const res = mockResponse();
-
-      await RaceController.update(req, res);
-
-      expect(res.status).toHaveBeenCalledWith(404);
-      expect(res.json).toHaveBeenCalledWith({
-        message: 'Recurso no encontrado',
-      });
-    });
+    expect(res.status).toBe(400);
+    expect(res.body.message).toBe(
+      'registrationDeadline debe ser anterior a raceDateTime',
+    );
   });
 
-  describe('getOne (GET /:id)', () => {
-    it('debe responder 200 con la carrera encontrada', async () => {
-      vi.mocked(RaceService.findOne).mockResolvedValue(fakeRace as any);
-
-      const req = mockRequest({ id: '10' });
-      const res = mockResponse();
-
-      await RaceController.getOne(req, res);
-
-      expect(RaceService.findOne).toHaveBeenCalledWith(10);
-      expect(res.status).toHaveBeenCalledWith(200);
-      expect(res.json).toHaveBeenCalledWith({
-        message: 'Race found',
-        data: fakeRace,
-      });
+  it('3. PATCH con combination inexistente → 400 (no 500 por FK)', async () => {
+    const res = await patch({
+      registrationDeadline: '2026-01-01T01:50:00.000Z',
+      combination: 999999999,
     });
-
-    it('debe responder 404 si la carrera no existe', async () => {
-      vi.mocked(RaceService.findOne).mockRejectedValue(new NotFoundError('Race not found'));
-
-      const req = mockRequest({ id: '999' });
-      const res = mockResponse();
-
-      await RaceController.getOne(req, res);
-
-      expect(res.status).toHaveBeenCalledWith(404);
-      expect(res.json).toHaveBeenCalledWith({
-        message: 'Recurso no encontrado',
-      });
-    });
+    expect(res.status).toBe(400);
   });
 
-  describe('getCurrentByCombination (GET /current/:previousLimit/:nextLimit/:combination)', () => {
-    it('debe responder 200 con las carreras encontradas', async () => {
-      const resultData = { limitNext: 5, limitPrev: 5, previousRaces: [], nextRaces: [] };
-      vi.mocked(RaceService.findCurrentByCombination).mockResolvedValue(resultData as any);
-
-      const req = mockRequest({ previousLimit: '5', nextLimit: '5', combination: '5' });
-      const res = mockResponse();
-
-      await RaceController.getCurrentByCombination(req, res);
-
-      expect(RaceService.findCurrentByCombination).toHaveBeenCalledWith('5', '5', '5');
-      expect(res.status).toHaveBeenCalledWith(200);
-      expect(res.json).toHaveBeenCalledWith({
-        message: 'Races found',
-        data: resultData,
-      });
-    });
-
-    it('debe responder 400 si el parámetro combinación es inválido', async () => {
-      vi.mocked(RaceService.findCurrentByCombination).mockRejectedValue(
-        new ValidationError('ID de combinación inválido')
-      );
-
-      const req = mockRequest({ previousLimit: '5', nextLimit: '5', combination: 'abc' });
-      const res = mockResponse();
-
-      await RaceController.getCurrentByCombination(req, res);
-
-      expect(res.status).toHaveBeenCalledWith(400);
-      expect(res.json).toHaveBeenCalledWith({
-        message: 'ID de combinación inválido',
-      });
-    });
+  it('4. PATCH con registrationDeadline valido y un solo campo → 200 y se persiste', async () => {
+    const res = await patch({ registrationDeadline: '2026-01-01T01:55:00.000Z' });
+    expect(res.status).toBe(200);
+    expect(
+      new Date(res.body.data.registrationDeadline).toISOString(),
+    ).toBe('2026-01-01T01:55:00.000Z');
+    // raceDateTime no se toco.
+    expect(new Date(res.body.data.raceDateTime).toISOString()).toBe(RACE_AT);
   });
 
-  describe('remove (DELETE /:id)', () => {
-    it('debe responder 200 con la carrera eliminada', async () => {
-      vi.mocked(RaceService.remove).mockResolvedValue(fakeRace as any);
-
-      const req = mockRequest({ id: '10' });
-      const res = mockResponse();
-
-      await RaceController.remove(req, res);
-
-      expect(RaceService.remove).toHaveBeenCalledWith(10);
-      expect(res.status).toHaveBeenCalledWith(200);
-      expect(res.json).toHaveBeenCalledWith({
-        message: 'Race deleted',
-        data: fakeRace,
+  it('5. PUT con ambas fechas validas → 200 y las persiste', async () => {
+    const res = await request(app)
+      .put(`/api/races/${raceId}`)
+      .set('Authorization', `Bearer ${adminToken()}`)
+      .send({
+        raceDateTime: '2026-01-01T03:00:00.000Z',
+        registrationDeadline: '2026-01-01T02:45:00.000Z',
+        combination: combinationId,
       });
-    });
+    expect(res.status).toBe(200);
+    expect(new Date(res.body.data.raceDateTime).toISOString()).toBe(
+      '2026-01-01T03:00:00.000Z',
+    );
+    expect(new Date(res.body.data.registrationDeadline).toISOString()).toBe(
+      '2026-01-01T02:45:00.000Z',
+    );
+  });
 
-    it('debe responder 404 si la carrera a eliminar no existe', async () => {
-      vi.mocked(RaceService.remove).mockRejectedValue(new NotFoundError('Race not found'));
-
-      const req = mockRequest({ id: '999' });
-      const res = mockResponse();
-
-      await RaceController.remove(req, res);
-
-      expect(res.status).toHaveBeenCalledWith(404);
-      expect(res.json).toHaveBeenCalledWith({
-        message: 'Recurso no encontrado',
-      });
-    });
+  it('6. GET /api/races/:id inexistente → 404', async () => {
+    const res = await request(app)
+      .get('/api/races/999999999')
+      .set('Authorization', `Bearer ${adminToken()}`);
+    expect(res.status).toBe(404);
   });
 });

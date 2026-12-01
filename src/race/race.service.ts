@@ -1,5 +1,10 @@
+// BE-22: patrón service replicado de Familia A/B. Conserva las reglas de
+// BE-17 (validar SIEMPRE la entidad fusionada en update) y el re-fetch con
+// populate de combination en create/update.
+import type { RequiredEntityData, EntityData } from '@mikro-orm/mysql';
 import { orm } from '../shared/orm.js';
 import { ValidationError } from '../shared/validation-error.js';
+import { clampLimit } from '../shared/pagination.js';
 import { Race } from './race.entity.js';
 import { validateCombinationAndDates } from './race.logic.js';
 import { validateIdParam, validateRequired } from '../utils/validations.js';
@@ -20,17 +25,18 @@ export interface CurrentRacesResult {
 
 export const RaceService = {
   async findCurrentByCombination(
-    previousLimit: string | number,
-    nextLimit: string | number,
-    combination: string | number
+    previousLimit: unknown,
+    nextLimit: unknown,
+    combination: string | number,
   ): Promise<CurrentRacesResult> {
     if (!validateIdParam(combination)) {
       throw new ValidationError('ID de combinación inválido');
     }
 
     const em = orm.em;
-    const limitPrev = Number.parseInt(String(previousLimit)) || 5;
-    const limitNext = Number.parseInt(String(nextLimit)) || 5;
+    // BE-13: la ruta es publica; sin clamp un cliente pedia limites gigantes.
+    const limitPrev = clampLimit(previousLimit, 5);
+    const limitNext = clampLimit(nextLimit, 5);
     const idCombination = Number.parseInt(String(combination));
     const currentDate = new Date();
 
@@ -44,10 +50,10 @@ export const RaceService = {
           ],
         },
         {
-          populate: ['raceUsers'],
+          populate: ['registeredCount'],
           orderBy: { raceDateTime: 'DESC' },
           limit: limitPrev,
-        }
+        },
       ),
       em.find(
         Race,
@@ -58,10 +64,10 @@ export const RaceService = {
           ],
         },
         {
-          populate: ['raceUsers'],
+          populate: ['registeredCount'],
           orderBy: { raceDateTime: 'ASC' },
           limit: limitNext,
-        }
+        },
       ),
     ]);
 
@@ -80,7 +86,7 @@ export const RaceService = {
   async create(data: RaceInput): Promise<Race> {
     const validationError = validateRequired(
       data as unknown as Record<string, unknown>,
-      ['raceDateTime', 'registrationDeadline', 'combination']
+      ['raceDateTime', 'registrationDeadline', 'combination'],
     );
     if (validationError) {
       throw new ValidationError(validationError);
@@ -89,19 +95,21 @@ export const RaceService = {
     const idCombination = Number.parseInt(String(data.combination));
     const combinationError = await validateCombinationAndDates(
       data as unknown as Pick<Race, 'raceDateTime' | 'registrationDeadline'>,
-      idCombination
+      idCombination,
     );
     if (combinationError) {
       throw new ValidationError(combinationError);
     }
 
     const em = orm.em;
-    const race = em.create(Race, data as any);
+    // El body trae fechas como string e id de combinación como PK: MikroORM
+    // los coercea igual que antes (el controller pasaba el sanitizeInput crudo).
+    const race = em.create(Race, data as unknown as RequiredEntityData<Race>);
     await em.flush();
     return em.findOneOrFail(
       Race,
       { id: race.id },
-      { populate: ['combination'] }
+      { populate: ['combination'] },
     );
   },
 
@@ -113,7 +121,9 @@ export const RaceService = {
     const em = orm.em;
     const race = await em.findOneOrFail(Race, { id });
 
-    // Validar SIEMPRE la entidad fusionada con await sobre validateCombinationAndDates
+    // BE-17: validar SIEMPRE la entidad fusionada (patch sobre la existente),
+    // no solo cuando el body trae ambas fechas. La combinacion sale del body o,
+    // si no viene, de la entidad.
     const combinationId = data.combination
       ? Number.parseInt(String(data.combination))
       : race.combination?.id;
@@ -124,18 +134,18 @@ export const RaceService = {
         registrationDeadline:
           data.registrationDeadline ?? race.registrationDeadline,
       } as unknown as Pick<Race, 'raceDateTime' | 'registrationDeadline'>,
-      combinationId
+      combinationId,
     );
     if (combinationError) {
       throw new ValidationError(combinationError);
     }
 
-    em.assign(race, data as any);
+    em.assign(race, data as unknown as EntityData<Race>);
     await em.flush();
     return em.findOneOrFail(
       Race,
       { id: race.id },
-      { populate: ['combination'] }
+      { populate: ['combination'] },
     );
   },
 

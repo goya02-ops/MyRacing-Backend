@@ -3,11 +3,11 @@ import { Combination } from '../combination/combination.entity.js';
 import { orm } from '../shared/orm.js';
 import { validateIdParam } from '../utils/validations.js';
 
-// Valida el id de combinación y las fechas juntas con await.
-// Compartido por `add` y `update`: devuelve el mensaje de error o null si todo está bien.
+// Valida el id de combinacion y las fechas juntas. Compartido por `add` y
+// `update` (BE-17): devuelve el mensaje de error o `null` si todo esta bien.
 export async function validateCombinationAndDates(
   raceLike: Pick<Race, 'raceDateTime' | 'registrationDeadline'>,
-  idCombination: number | undefined
+  idCombination: number | undefined,
 ): Promise<string | null> {
   if (!idCombination || !validateIdParam(idCombination)) {
     return 'ID de combinación inválido';
@@ -19,7 +19,7 @@ export async function validateCombinationAndDates(
   return null;
 }
 
-export async function validateDates(race: Race, idCombination: number): Promise<boolean> {
+export async function validateDates(race: Race, idCombination: number) {
   try {
     const em = orm.em;
 
