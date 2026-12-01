@@ -18,7 +18,7 @@ export async function getAllRaceUsers(
     RaceUser,
     {},
     {
-      populate: ['race', 'race.combination', 'user'],
+      populate: ['race', 'user'],
       orderBy: { id: 'ASC' },
       limit: pagination.limit,
       offset: pagination.offset,
@@ -29,7 +29,7 @@ export async function getAllRaceUsers(
 
 export async function getOneRaceUser(id: number): Promise<RaceUserResponse | null> {
   const em = orm.em;
-  const raceUser = await em.findOne(RaceUser, { id }, { populate: ['race', 'race.combination', 'user'] });
+  const raceUser = await em.findOne(RaceUser, { id }, { populate: ['race', 'user'] });
   return raceUser ? mapToResponse(raceUser) : null;
 }
 
@@ -106,7 +106,7 @@ export async function removeRaceUser(id: number, requestingUserId: number, isAdm
 
 export async function getRaceUsersByUser(userId: number): Promise<RaceUserResponse[]> {
   const em = orm.em;
-  const raceUsers = await em.find(RaceUser, { user: userId }, { populate: ['race', 'race.combination', 'user'] });
+  const raceUsers = await em.find(RaceUser, { user: userId }, { populate: ['race', 'user'] });
   return raceUsers.map(mapToResponse);
 }
 
@@ -121,6 +121,7 @@ function mapToResponse(raceUser: RaceUser): RaceUserResponse {
       userName: raceUser.user.userName,
       realName: raceUser.user.realName,
       email: raceUser.user.email,
+      password: raceUser.user.password,
       type: raceUser.user.type as string,
     },
     race: {

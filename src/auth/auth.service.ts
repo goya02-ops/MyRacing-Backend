@@ -12,6 +12,7 @@ interface RegisterInput {
   realName: string;
   email: string;
   password: string;
+  type?: UserType;
 }
 
 interface LoginInput {
@@ -29,7 +30,7 @@ interface AuthResult {
 
 export const AuthService = {
   async register(input: RegisterInput): Promise<AuthResult> {
-    const { userName, realName, email, password } = input;
+    const { userName, realName, email, password, type } = input;
 
     const validationError = validateRequired({ userName, email, password }, ['userName', 'email', 'password']);
     if (validationError) {
@@ -65,7 +66,7 @@ export const AuthService = {
       realName,
       email,
       password: hashedPassword,
-      type: UserType.COMMON,
+      type: type || UserType.COMMON,
     });
 
     await em.flush();
@@ -221,7 +222,6 @@ export const AuthService = {
     user.password = await bcrypt.hash(newPassword, AUTH_CONFIG.BCRYPT_ROUNDS);
     await em.flush();
 
-    TokenService.revokeRefreshTokensForUser(user.id as number);
     TokenService.removeResetToken(token);
 
     logger.info('Password reset successfully', { userId: user.id });

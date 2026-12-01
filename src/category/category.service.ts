@@ -3,8 +3,6 @@
 // controller solo delega.
 import { orm } from '../shared/orm.js';
 import { Category } from './category.entity.js';
-import { ValidationError } from '../shared/validation-error.js';
-import { validateRequired } from '../utils/validations.js';
 
 export interface CategoryInput {
   denomination: string;
@@ -24,13 +22,6 @@ export const CategoryService = {
   },
 
   async create(data: CategoryInput): Promise<Category> {
-    const validationError = validateRequired(
-      data as unknown as Record<string, unknown>,
-      ['denomination'],
-    );
-    if (validationError) {
-      throw new ValidationError(validationError);
-    }
     const em = orm.em;
     const category = em.create(Category, data);
     await em.flush();
