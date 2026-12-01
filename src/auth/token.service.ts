@@ -22,7 +22,8 @@ interface ResetToken {
   expiresAt: Date;
 }
 
-const refreshTokenStore = new Set<string>();
+// token → userId, para poder revocar todas las sesiones de un usuario.
+const refreshTokenStore = new Map<string, number>();
 const resetTokens = new Map<string, ResetToken>();
 
 export const TokenService = {
@@ -44,7 +45,7 @@ export const TokenService = {
     const token = jwt.sign(payload, JWT_REFRESH_SECRET, {
       expiresIn: JWT_REFRESH_EXPIRES_IN,
     });
-    this.addRefreshToken(token);
+    this.addRefreshToken(token, user.id as number);
     return token;
   },
 
@@ -56,8 +57,8 @@ export const TokenService = {
     }
   },
 
-  addRefreshToken(token: string): void {
-    refreshTokenStore.add(token);
+  addRefreshToken(token: string, userId: number): void {
+    refreshTokenStore.set(token, userId);
   },
 
   removeRefreshToken(token: string): void {
@@ -66,6 +67,14 @@ export const TokenService = {
 
   hasRefreshToken(token: string): boolean {
     return refreshTokenStore.has(token);
+  },
+
+  revokeRefreshTokensByUserId(userId: number): void {
+    for (const [token, tokenUserId] of refreshTokenStore.entries()) {
+      if (tokenUserId === userId) {
+        refreshTokenStore.delete(token);
+      }
+    }
   },
 
   createResetToken(userId: number): string {

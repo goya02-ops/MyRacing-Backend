@@ -4,7 +4,8 @@ import { User, UserType } from '../user/user.entity.js';
 import { isValidEmail, validateRequired } from '../utils/validations.js';
 import { TokenService } from './token.service.js';
 import { EmailService } from './email.service.js';
-import { AUTH_CONFIG } from './auth.constants.js';
+import { AUTH_CONFIG, PASSWORD_TOO_SHORT_MESSAGE } from './auth.constants.js';
+import { toPublicUser, type PublicUser } from '../user/user.utils.js';
 import { logger } from '../shared/logger.js';
 
 interface RegisterInput {
@@ -12,7 +13,6 @@ interface RegisterInput {
   realName: string;
   email: string;
   password: string;
-  type?: UserType;
 }
 
 interface LoginInput {
@@ -23,14 +23,14 @@ interface LoginInput {
 interface AuthResult {
   success: boolean;
   message: string;
-  user?: Omit<User, 'password'>;
+  user?: PublicUser;
   accessToken?: string;
   refreshToken?: string;
 }
 
 export const AuthService = {
   async register(input: RegisterInput): Promise<AuthResult> {
-    const { userName, realName, email, password, type } = input;
+    const { userName, realName, email, password } = input;
 
     const validationError = validateRequired({ userName, email, password }, ['userName', 'email', 'password']);
     if (validationError) {
@@ -45,8 +45,8 @@ export const AuthService = {
       return { success: false, message: 'userName debe tener al menos 3 caracteres' };
     }
 
-    if (!password || password.length < 8) {
-      return { success: false, message: 'La contraseña debe tener al menos 8 caracteres' };
+    if (!password || password.length < AUTH_CONFIG.MIN_PASSWORD_LENGTH) {
+      return { success: false, message: PASSWORD_TOO_SHORT_MESSAGE };
     }
 
     const em = orm.em;
@@ -66,7 +66,7 @@ export const AuthService = {
       realName,
       email,
       password: hashedPassword,
-      type: type || UserType.COMMON,
+      type: UserType.COMMON,
     });
 
     await em.flush();
@@ -76,12 +76,10 @@ export const AuthService = {
     const accessToken = TokenService.generateAccessToken(user);
     const refreshToken = TokenService.generateRefreshToken(user);
 
-    const { password: _, ...userWithoutPassword } = user;
-
     return {
       success: true,
       message: 'Usuario registrado exitosamente',
-      user: userWithoutPassword as Omit<User, 'password'>,
+      user: toPublicUser(user),
       accessToken,
       refreshToken,
     };
@@ -116,12 +114,10 @@ export const AuthService = {
 
     logger.info('User logged in', { userId: user.id });
 
-    const { password: _, ...userWithoutPassword } = user;
-
     return {
       success: true,
       message: 'Login exitoso',
-      user: userWithoutPassword as Omit<User, 'password'>,
+      user: toPublicUser(user),
       accessToken,
       refreshToken,
     };
@@ -220,9 +216,10 @@ export const AuthService = {
     user.password = await bcrypt.hash(newPassword, AUTH_CONFIG.BCRYPT_ROUNDS);
     await em.flush();
 
+    TokenService.revokeRefreshTokensByUserId(validation.userId);
     TokenService.removeResetToken(token);
 
-    logger.info('Password reset successfully', { userId: user.id });
+    logger.info('Password reset successfully, refresh tokens revoked', { userId: user.id });
 
     return { success: true, message: 'Contraseña actualizada exitosamente' };
   },
