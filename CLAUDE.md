@@ -46,8 +46,7 @@ Módulos: `auth`, `user`, `membership`, `simulator`, `category`,
 - Cada test crea sus datos con sufijo único y los borra en `afterAll` con
   `orm.em.fork()`; no depender de datos preexistentes.
 - Correr un archivo: `pnpm vitest run src/circuit/circuit.routes.test.ts`.
-- Sin MySQL local (`docker compose -f ../MyRacing-DevOps/compose.dev.yaml up -d`
-  o similar) los tests fallan al importar `orm.ts`; en ese caso al menos correr
+- Sin MySQL local (ver "Entorno" en `AGENTS.md`) los tests fallan al importar `orm.ts`; en ese caso al menos correr
   `pnpm lint && pnpm build` y avisar que los tests no se ejecutaron.
 
 ## Flujo de trabajo
