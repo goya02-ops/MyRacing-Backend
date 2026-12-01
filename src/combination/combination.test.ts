@@ -10,9 +10,9 @@ import {
   cleanupCatalog,
   type CatalogIds,
 } from '../test/fixtures.js';
-// BE-19: guards del generador de carreras. En ROJO contra el código actual:
-// con raceIntervalMinutes <= 0 el `while` de generateRaces no avanza (loop
-// infinito en memoria antes del flush) y no hay tope de filas ni batcheo.
+// Guards del generador de carreras: sin ellos, con raceIntervalMinutes <= 0
+// el `while` de generateRaces no avanza (loop infinito en memoria antes del
+// flush) y no hay tope de filas ni batcheo.
 import {
   validateRaceInterval,
   countRaces,
@@ -21,12 +21,12 @@ import {
   MAX_RACES_PER_COMBINATION,
 } from './combination.logic.js';
 
-describe('combination: guards del generador de carreras (BE-19)', () => {
+describe('combination: guards del generador de carreras', () => {
   let catalog: CatalogIds;
   const combinationIds: number[] = [];
 
   beforeAll(async () => {
-    catalog = await seedCatalog('be19');
+    catalog = await seedCatalog('race_guards');
   });
 
   afterAll(async () => {

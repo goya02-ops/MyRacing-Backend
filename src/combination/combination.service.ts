@@ -1,16 +1,17 @@
-// BE-22: patrón service replicado de Familia A/B. Conserva los guards de
-// BE-19 (intervalo > 0, tope de carreras y batcheo) y el re-fetch con populate
-// de las versiones en create/update.
+// Conserva los guards de carreras (intervalo > 0, tope y batcheo) y el
+// re-fetch con populate de las versiones en create/update.
 import type { FilterQuery, RequiredEntityData, EntityData } from '@mikro-orm/mysql';
 import { orm } from '../shared/orm.js';
 import { ValidationError } from '../shared/validation-error.js';
 import type { Pagination } from '../shared/pagination.js';
-import { Combination } from './combination.entity.js';
+import { Combination, type CombinationUserType } from './combination.entity.js';
 import { Race } from '../race/race.entity.js';
 import {
   validateSameSimulator,
   validateDate,
   validateRaceInterval,
+  isCombinationUserType,
+  COMBINATION_USER_TYPES,
   countRaces,
   raceDates,
   chunk,
@@ -23,11 +24,13 @@ export interface CombinationInput {
   dateTo: string | Date;
   lapsNumber: number;
   obligatoryStopsQuantity: number;
-  userType: string;
+  userType: CombinationUserType;
   raceIntervalMinutes: number | string;
   categoryVersion: number | string;
   circuitVersion: number | string;
 }
+
+const INVALID_USER_TYPE_MESSAGE = `userType must be one of: ${COMBINATION_USER_TYPES.join(', ')}.`;
 
 const POPULATE = [
   'categoryVersion.category',
@@ -108,7 +111,11 @@ export const CombinationService = {
       throw new ValidationError('dateFrom must be earlier than dateTo.');
     }
 
-    // BE-19: sin esto, raceIntervalMinutes <= 0 produce un bucle infinito en
+    if (!isCombinationUserType(data.userType)) {
+      throw new ValidationError(INVALID_USER_TYPE_MESSAGE);
+    }
+
+    // Sin esto, raceIntervalMinutes <= 0 produce un bucle infinito en
     // generateRaces. El tope evita cientos de miles de filas en un request.
     const raceIntervalMinutes = Number(data.raceIntervalMinutes);
     if (!validateRaceInterval(raceIntervalMinutes)) {
@@ -186,7 +193,11 @@ export const CombinationService = {
       }
     }
 
-    // BE-19: rechazar intervalos <= 0 también al actualizar.
+    if (data.userType !== undefined && !isCombinationUserType(data.userType)) {
+      throw new ValidationError(INVALID_USER_TYPE_MESSAGE);
+    }
+
+    // Rechazar intervalos <= 0 también al actualizar.
     if (data.raceIntervalMinutes !== undefined) {
       if (!validateRaceInterval(Number(data.raceIntervalMinutes))) {
         throw new ValidationError(
@@ -209,7 +220,7 @@ export const CombinationService = {
       }
     }
 
-    // BE-19: validar la extensión (intervalo y tope) ANTES de persistir, para
+    // Validar la extensión (intervalo y tope) ANTES de persistir, para
     // no dejar la combinación extendida sin sus carreras si el rango es inválido.
     const effectiveIntervalMinutes = Number(
       data.raceIntervalMinutes ?? combination.raceIntervalMinutes,

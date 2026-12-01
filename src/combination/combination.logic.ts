@@ -1,4 +1,5 @@
-import { Combination } from './combination.entity';
+import type { Combination, CombinationUserType } from './combination.entity.js';
+import { UserType } from '../user/user.entity.js';
 import { CategoryVersion } from '../category-version/category-version.entity.js';
 import { CircuitVersion } from '../circuit-version/circuit-version.entity.js';
 import { orm } from '../shared/orm.js';
@@ -34,6 +35,18 @@ export async function validateSameSimulator(
   }
 }
 
+export const COMBINATION_USER_TYPES: readonly CombinationUserType[] = [
+  UserType.COMMON,
+  UserType.PREMIUM,
+];
+
+// Recibe `unknown` porque el valor llega crudo del body.
+export function isCombinationUserType(
+  value: unknown,
+): value is CombinationUserType {
+  return COMBINATION_USER_TYPES.some((userType) => userType === value);
+}
+
 export function validateDate(combination: Combination) {
   const dateFrom = new Date(combination.dateFrom);
   const dateTo = new Date(combination.dateTo);
@@ -44,12 +57,12 @@ export function validateDate(combination: Combination) {
   return true;
 }
 
-// BE-19: tope de carreras por combinación. Un intervalo de 1 minuto en un rango
+// Tope de carreras por combinación. Un intervalo de 1 minuto en un rango
 // anual genera cientos de miles de filas (auditoría Cloudflare): se rechaza en
 // vez de llenar la DB en un solo request.
 export const MAX_RACES_PER_COMBINATION = 10000;
 
-// BE-19: las carreras se insertan por lotes para no acumular miles de entidades
+// Las carreras se insertan por lotes para no acumular miles de entidades
 // en memoria ni hacer un único flush gigantesco.
 export const RACE_CREATE_BATCH_SIZE = 1000;
 
