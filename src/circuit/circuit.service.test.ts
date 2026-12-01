@@ -1,126 +1,94 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { NotFoundError } from '@mikro-orm/mysql';
-import { CircuitService } from './circuit.service.js';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { NotFoundError, RequestContext } from '@mikro-orm/mysql';
+import { orm } from '../shared/orm.js';
 import { Circuit } from './circuit.entity.js';
+import { CircuitService } from './circuit.service.js';
 
-const { mockEm } = vi.hoisted(() => ({
-  mockEm: {
-    find: vi.fn(),
-    findOneOrFail: vi.fn(),
-    create: vi.fn(),
-    flush: vi.fn(),
-    assign: vi.fn(),
-    removeAndFlush: vi.fn(),
-  },
-}));
+// BE-20: CircuitService con throws tipados (NotFoundError). Molde para la
+// "Familia B": el service concentra el acceso a datos y el controller queda
+// delgado. Los servicios usan `orm.em` (contextual por request), por eso el
+// test abre un RequestContext en cada llamada directa.
+function inContext<T>(fn: () => Promise<T>): Promise<T> {
+  return RequestContext.create(orm.em, fn);
+}
 
-vi.mock('../shared/orm.js', () => ({
-  orm: {
-    em: mockEm,
-  },
-}));
+describe('circuit.service: CRUD con throws tipados (BE-20)', () => {
+  let circuitId: number;
 
-describe('CircuitService Unit Tests', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
+  beforeAll(async () => {
+    const circuit = await inContext(() =>
+      CircuitService.create({
+        denomination: `be20_${Date.now()}`,
+        description: 'BE-20 circuit',
+        abbreviation: 'B20C',
+      }),
+    );
+    circuitId = circuit.id!;
   });
 
-  describe('findAll', () => {
-    it('debe devolver todos los circuitos con sus versiones pobladas', async () => {
-      const mockCircuits = [
-        { id: 1, denomination: 'Monza', description: 'Autodromo Nazionale Monza', abbreviation: 'MNZ' },
-        { id: 2, denomination: 'Spa', description: 'Circuit de Spa-Francorchamps', abbreviation: 'SPA' },
-      ];
-      mockEm.find.mockResolvedValue(mockCircuits);
-
-      const result = await CircuitService.findAll();
-
-      expect(mockEm.find).toHaveBeenCalledWith(Circuit, {}, { populate: ['circuitVersions'] });
-      expect(result).toEqual(mockCircuits);
-    });
+  afterAll(async () => {
+    await orm.em.fork().nativeDelete(Circuit, { id: circuitId });
   });
 
-  describe('findOne', () => {
-    it('debe devolver un circuito por ID', async () => {
-      const mockCircuit = { id: 1, denomination: 'Monza', description: 'Autodromo', abbreviation: 'MNZ' };
-      mockEm.findOneOrFail.mockResolvedValue(mockCircuit);
-
-      const result = await CircuitService.findOne(1);
-
-      expect(mockEm.findOneOrFail).toHaveBeenCalledWith(Circuit, { id: 1 }, { populate: ['circuitVersions'] });
-      expect(result).toEqual(mockCircuit);
-    });
-
-    it('debe lanzar NotFoundError cuando el circuito no existe', async () => {
-      mockEm.findOneOrFail.mockRejectedValue(new NotFoundError('Circuit not found'));
-
-      await expect(CircuitService.findOne(999)).rejects.toThrow(NotFoundError);
-      expect(mockEm.findOneOrFail).toHaveBeenCalledWith(Circuit, { id: 999 }, { populate: ['circuitVersions'] });
-    });
+  it('1. create persiste y devuelve el circuito con id', async () => {
+    const circuit = await inContext(() =>
+      CircuitService.create({
+        denomination: `be20_extra_${Date.now()}`,
+        description: 'BE-20 extra',
+        abbreviation: 'B20D',
+      }),
+    );
+    expect(circuit.id).toBeTypeOf('number');
+    expect(circuit.abbreviation).toBe('B20D');
+    await orm.em.fork().nativeDelete(Circuit, { id: circuit.id! });
   });
 
-  describe('create', () => {
-    it('debe crear y persistir un nuevo circuito', async () => {
-      const input = {
-        denomination: 'Silverstone',
-        description: 'Silverstone Circuit',
-        abbreviation: 'SIL',
-      };
-      const createdCircuit = { id: 3, ...input };
-      mockEm.create.mockReturnValue(createdCircuit);
-      mockEm.flush.mockResolvedValue(undefined);
-
-      const result = await CircuitService.create(input);
-
-      expect(mockEm.create).toHaveBeenCalledWith(Circuit, input);
-      expect(mockEm.flush).toHaveBeenCalled();
-      expect(result).toEqual(createdCircuit);
-    });
+  it('2. findOne devuelve el circuito creado', async () => {
+    const found = await inContext(() => CircuitService.findOne(circuitId));
+    expect(found.id).toBe(circuitId);
+    expect(found.abbreviation).toBe('B20C');
+    expect(found.circuitVersions).toBeDefined();
   });
 
-  describe('update', () => {
-    it('debe actualizar y persistir los cambios de un circuito existente', async () => {
-      const existingCircuit = { id: 1, denomination: 'Monza Old', description: 'Autodromo', abbreviation: 'MNZ' };
-      const updateData = { denomination: 'Monza Updated' };
-
-      mockEm.findOneOrFail.mockResolvedValue(existingCircuit);
-      mockEm.assign.mockImplementation((entity: any, data: any) => Object.assign(entity, data));
-      mockEm.flush.mockResolvedValue(undefined);
-
-      const result = await CircuitService.update(1, updateData);
-
-      expect(mockEm.findOneOrFail).toHaveBeenCalledWith(Circuit, { id: 1 });
-      expect(mockEm.assign).toHaveBeenCalledWith(existingCircuit, updateData);
-      expect(mockEm.flush).toHaveBeenCalled();
-      expect(result.denomination).toBe('Monza Updated');
-    });
-
-    it('debe lanzar NotFoundError si el circuito a actualizar no existe', async () => {
-      mockEm.findOneOrFail.mockRejectedValue(new NotFoundError('Circuit not found'));
-
-      await expect(CircuitService.update(999, { denomination: 'Test' })).rejects.toThrow(NotFoundError);
-      expect(mockEm.flush).not.toHaveBeenCalled();
-    });
+  it('3. findAll devuelve un array que incluye el circuito creado', async () => {
+    const all = await inContext(() => CircuitService.findAll());
+    expect(Array.isArray(all)).toBe(true);
+    expect(all.map((c) => c.id)).toContain(circuitId);
   });
 
-  describe('remove', () => {
-    it('debe eliminar y hacer flush de un circuito existente', async () => {
-      const existingCircuit = { id: 1, denomination: 'Monza', description: 'Autodromo', abbreviation: 'MNZ' };
-      mockEm.findOneOrFail.mockResolvedValue(existingCircuit);
-      mockEm.removeAndFlush.mockResolvedValue(undefined);
+  it('4. update modifica y persiste', async () => {
+    const updated = await inContext(() =>
+      CircuitService.update(circuitId, { description: 'actualizado' }),
+    );
+    expect(updated.description).toBe('actualizado');
+    const refetched = await inContext(() => CircuitService.findOne(circuitId));
+    expect(refetched.description).toBe('actualizado');
+  });
 
-      const result = await CircuitService.remove(1);
+  it('5. findOne con id inexistente lanza NotFoundError', async () => {
+    await expect(
+      inContext(() => CircuitService.findOne(999999999)),
+    ).rejects.toThrow(NotFoundError);
+  });
 
-      expect(mockEm.findOneOrFail).toHaveBeenCalledWith(Circuit, { id: 1 });
-      expect(mockEm.removeAndFlush).toHaveBeenCalledWith(existingCircuit);
-      expect(result).toEqual(existingCircuit);
-    });
+  it('6. update con id inexistente lanza NotFoundError', async () => {
+    await expect(
+      inContext(() => CircuitService.update(999999999, { description: 'x' })),
+    ).rejects.toThrow(NotFoundError);
+  });
 
-    it('debe lanzar NotFoundError si el circuito a eliminar no existe', async () => {
-      mockEm.findOneOrFail.mockRejectedValue(new NotFoundError('Circuit not found'));
-
-      await expect(CircuitService.remove(999)).rejects.toThrow(NotFoundError);
-      expect(mockEm.removeAndFlush).not.toHaveBeenCalled();
-    });
+  it('7. remove borra el circuito y luego findOne lanza NotFoundError', async () => {
+    const temp = await inContext(() =>
+      CircuitService.create({
+        denomination: `be20_rm_${Date.now()}`,
+        description: 'a borrar',
+        abbreviation: 'B20R',
+      }),
+    );
+    const removed = await inContext(() => CircuitService.remove(temp.id!));
+    expect(removed.id).toBe(temp.id!);
+    await expect(
+      inContext(() => CircuitService.findOne(temp.id!)),
+    ).rejects.toThrow(NotFoundError);
   });
 });

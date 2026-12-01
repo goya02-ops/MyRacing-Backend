@@ -1,3 +1,6 @@
+// BE-20: capa de servicio del módulo Circuit. Concentra el acceso a datos y
+// propaga errores tipados (NotFoundError de findOneOrFail) para que el
+// controller quede delgado. Molde para la "Familia B".
 import { orm } from '../shared/orm.js';
 import { Circuit } from './circuit.entity.js';
 

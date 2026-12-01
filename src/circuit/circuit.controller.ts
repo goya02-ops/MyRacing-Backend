@@ -17,6 +17,9 @@ function sanitizeCircuitInput(req: Request, res: Response, next: NextFunction) {
   next();
 }
 
+// BE-20: controller delgado; el acceso a datos y los throws tipados viven en
+// CircuitService (molde para la "Familia B"). handleControllerError traduce
+// NotFoundError -> 404.
 async function findAll(req: Request, res: Response) {
   try {
     const circuits = await CircuitService.findAll();
