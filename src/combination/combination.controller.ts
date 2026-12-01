@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { CombinationService } from './combination.service.js';
+import { parsePagination } from '../shared/pagination.js';
 import { handleControllerError } from '../shared/error.util.js';
 
 function sanitizeCombinationInput(
@@ -28,10 +29,17 @@ function sanitizeCombinationInput(
 
 async function getAll(req: Request, res: Response) {
   try {
-    const combinations = await CombinationService.findAll();
+    const pagination = parsePagination(req.query);
+    const { data, total } = await CombinationService.findAll(pagination);
     res
       .status(200)
-      .json({ message: 'Find all combinations', data: combinations });
+      .json({
+        message: 'Find all combinations',
+        data,
+        total,
+        limit: pagination.limit,
+        offset: pagination.offset,
+      });
   } catch (error) {
     handleControllerError(error, res);
   }
@@ -61,7 +69,7 @@ async function getOne(req: Request, res: Response) {
 async function add(req: Request, res: Response) {
   try {
     const combination = await CombinationService.create(
-      req.body.sanitizeInput
+      req.body.sanitizeInput,
     );
     res.status(201).json({
       message: 'Combination created',
@@ -77,7 +85,7 @@ async function update(req: Request, res: Response) {
     const id = Number.parseInt(req.params.id as string);
     const combination = await CombinationService.update(
       id,
-      req.body.sanitizeInput
+      req.body.sanitizeInput,
     );
     res
       .status(200)
