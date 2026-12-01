@@ -1,14 +1,12 @@
 {
   "$schema": "https://opencode.ai/config.json",
   "mcp": {
-    "servers": {
-      "mercadopago": {
-        "type": "remote",
-        "url": "https://mcp.mercadopago.com/mcp",
-        "oauth": false,
-        "headers": {
-          "Authorization": "Bearer {env:MERCADOPAGO_ACCESS_TOKEN}"
-        }
+    "mercadopago": {
+      "type": "remote",
+      "url": "https://mcp.mercadopago.com/mcp",
+      "oauth": false,
+      "headers": {
+        "Authorization": "Bearer {env:MERCADOPAGO_ACCESS_TOKEN}"
       }
     }
   }
