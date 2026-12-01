@@ -63,7 +63,19 @@ Módulos: `auth`, `user`, `membership`, `simulator`, `category`,
 - Rúbrica de revisión (veto): legibilidad, estructura de feature folder, cero
   hardcodeo (todo por `src/shared/config.ts` / `.env`), sin `any` injustificado,
   sin código muerto, cambio cubierto por tests.
-- Comentarios en español, solo para el *porqué*; se suele citar el issue
-  (`// BE-20: ...`).
+- Comentarios en español, solo para el *porqué*. Prohibido referenciar issues
+  (`BE-20`, `#7`) en código, comentarios o nombres de tests: van solo en
+  commits, PRs e issues (regla del `AGENTS.md` de DevOps). Las referencias
+  `BE-NN` que ya existen en `src/` son anteriores a la regla: no agregar
+  nuevas y quitarlas al tocar ese archivo.
 - Workflows de CI: secrets solo en `env:` del step, nunca expandidos en `run:`
   (Sonar S7636); nunca `npx`, usar `pnpm exec` (S6505/S8543).
+
+## MCPs
+
+- `opencode.json` (OpenCode) y `.mcp.json` (Claude Code) declaran los mismos
+  servers, sin credenciales. Hoy: `mercadopago`.
+- Mercado Pago se autentica con el Access Token de la cuenta de **prueba**,
+  leído de la variable de entorno `MERCADOPAGO_ACCESS_TOKEN` (la misma que usa
+  la app). Tiene que estar exportada en la shell que lanza la herramienta: ni
+  OpenCode ni Claude leen el `.env` del repo para esto.
