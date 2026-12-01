@@ -216,9 +216,10 @@ export const AuthService = {
     user.password = await bcrypt.hash(newPassword, AUTH_CONFIG.BCRYPT_ROUNDS);
     await em.flush();
 
+    TokenService.revokeRefreshTokensByUserId(validation.userId);
     TokenService.removeResetToken(token);
 
-    logger.info('Password reset successfully', { userId: user.id });
+    logger.info('Password reset successfully, refresh tokens revoked', { userId: user.id });
 
     return { success: true, message: 'Contraseña actualizada exitosamente' };
   },
