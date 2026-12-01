@@ -57,12 +57,12 @@ export function validateDate(combination: Combination) {
   return true;
 }
 
-// BE-19: tope de carreras por combinación. Un intervalo de 1 minuto en un rango
+// Tope de carreras por combinación. Un intervalo de 1 minuto en un rango
 // anual genera cientos de miles de filas (auditoría Cloudflare): se rechaza en
 // vez de llenar la DB en un solo request.
 export const MAX_RACES_PER_COMBINATION = 10000;
 
-// BE-19: las carreras se insertan por lotes para no acumular miles de entidades
+// Las carreras se insertan por lotes para no acumular miles de entidades
 // en memoria ni hacer un único flush gigantesco.
 export const RACE_CREATE_BATCH_SIZE = 1000;
 
