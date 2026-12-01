@@ -5,12 +5,14 @@ import type { FilterQuery, RequiredEntityData, EntityData } from '@mikro-orm/mys
 import { orm } from '../shared/orm.js';
 import { ValidationError } from '../shared/validation-error.js';
 import type { Pagination } from '../shared/pagination.js';
-import { Combination } from './combination.entity.js';
+import { Combination, type CombinationUserType } from './combination.entity.js';
 import { Race } from '../race/race.entity.js';
 import {
   validateSameSimulator,
   validateDate,
   validateRaceInterval,
+  isCombinationUserType,
+  COMBINATION_USER_TYPES,
   countRaces,
   raceDates,
   chunk,
@@ -23,11 +25,13 @@ export interface CombinationInput {
   dateTo: string | Date;
   lapsNumber: number;
   obligatoryStopsQuantity: number;
-  userType: string;
+  userType: CombinationUserType;
   raceIntervalMinutes: number | string;
   categoryVersion: number | string;
   circuitVersion: number | string;
 }
+
+const INVALID_USER_TYPE_MESSAGE = `userType must be one of: ${COMBINATION_USER_TYPES.join(', ')}.`;
 
 const POPULATE = [
   'categoryVersion.category',
@@ -108,6 +112,10 @@ export const CombinationService = {
       throw new ValidationError('dateFrom must be earlier than dateTo.');
     }
 
+    if (!isCombinationUserType(data.userType)) {
+      throw new ValidationError(INVALID_USER_TYPE_MESSAGE);
+    }
+
     // BE-19: sin esto, raceIntervalMinutes <= 0 produce un bucle infinito en
     // generateRaces. El tope evita cientos de miles de filas en un request.
     const raceIntervalMinutes = Number(data.raceIntervalMinutes);
@@ -184,6 +192,10 @@ export const CombinationService = {
       if (!validDate) {
         throw new ValidationError('dateFrom must be earlier than dateTo.');
       }
+    }
+
+    if (data.userType !== undefined && !isCombinationUserType(data.userType)) {
+      throw new ValidationError(INVALID_USER_TYPE_MESSAGE);
     }
 
     // BE-19: rechazar intervalos <= 0 también al actualizar.

@@ -105,7 +105,7 @@ export async function seedCombination(
     lapsNumber: 3,
     raceIntervalMinutes: 60,
     obligatoryStopsQuantity: 1,
-    userType: 'common',
+    userType: UserType.COMMON,
     categoryVersion: em.getReference(CategoryVersion, ids.categoryVersionId),
     circuitVersion: em.getReference(CircuitVersion, ids.circuitVersionId),
   });

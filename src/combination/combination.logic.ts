@@ -1,4 +1,5 @@
-import { Combination } from './combination.entity';
+import type { Combination, CombinationUserType } from './combination.entity.js';
+import { UserType } from '../user/user.entity.js';
 import { CategoryVersion } from '../category-version/category-version.entity.js';
 import { CircuitVersion } from '../circuit-version/circuit-version.entity.js';
 import { orm } from '../shared/orm.js';
@@ -32,6 +33,18 @@ export async function validateSameSimulator(
     console.error('Error validating same simulator:', error);
     return false;
   }
+}
+
+export const COMBINATION_USER_TYPES: readonly CombinationUserType[] = [
+  UserType.COMMON,
+  UserType.PREMIUM,
+];
+
+// Recibe `unknown` porque el valor llega crudo del body.
+export function isCombinationUserType(
+  value: unknown,
+): value is CombinationUserType {
+  return COMBINATION_USER_TYPES.some((userType) => userType === value);
 }
 
 export function validateDate(combination: Combination) {
