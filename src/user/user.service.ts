@@ -7,8 +7,6 @@ import { ValidationError } from '../shared/validation-error.js';
 import type { Pagination } from '../shared/pagination.js';
 import { User, type UserType } from './user.entity.js';
 import { isValidEmail, validateRequired } from '../utils/validations.js';
-import bcrypt from 'bcrypt';
-import { AUTH_CONFIG } from '../auth/auth.constants.js';
 
 export interface UserInput {
   userName: string;
@@ -17,11 +15,6 @@ export interface UserInput {
   password: string;
   // La entity lo define como Enum no anulable: omitirlo hoy responde 500.
   type: UserType;
-}
-
-// BE-51: la ruta admin creaba usuarios con el password en claro.
-async function hashPassword(password: string): Promise<string> {
-  return bcrypt.hash(password, AUTH_CONFIG.BCRYPT_ROUNDS);
 }
 
 export const UserService = {
@@ -89,10 +82,7 @@ export const UserService = {
       );
     }
 
-    const user = em.create(User, {
-      ...data,
-      password: await hashPassword(data.password),
-    });
+    const user = em.create(User, data);
     await em.flush();
     return user;
   },
@@ -105,12 +95,7 @@ export const UserService = {
       throw new ValidationError('El formato del email es inválido');
     }
 
-    const sanitizedInput = { ...data };
-    if (sanitizedInput.password) {
-      sanitizedInput.password = await hashPassword(sanitizedInput.password);
-    }
-
-    em.assign(user, sanitizedInput);
+    em.assign(user, data);
     await em.flush();
     return user;
   },
@@ -129,9 +114,6 @@ export const UserService = {
 
     const sanitizedInput = { ...data };
     delete sanitizedInput.type;
-    if (sanitizedInput.password) {
-      sanitizedInput.password = await hashPassword(sanitizedInput.password);
-    }
 
     em.assign(user, sanitizedInput);
     await em.flush();

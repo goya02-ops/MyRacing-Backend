@@ -1,6 +1,5 @@
 
 import type { Request, Response } from 'express';
-import { validateIdParam } from '../utils/validations.js';
 import type { AuthenticatedRequest } from '../auth/auth.middleware.js';
 import { handleControllerError } from '../shared/error.util.js';
 import {
@@ -32,10 +31,6 @@ export async function getAll(req: Request, res: Response): Promise<void> {
 
 export async function getOne(req: Request, res: Response): Promise<void> {
   try {
-    if (!validateIdParam(req.params.id)) {
-      res.status(400).json({ message: 'ID inválido' });
-      return;
-    }
     const id = Number.parseInt(req.params.id as string);
     const data = await getOneRaceUser(id);
     
@@ -74,10 +69,6 @@ export async function add(req: Request, res: Response): Promise<void> {
 
 export async function update(req: Request, res: Response): Promise<void> {
   try {
-    if (!validateIdParam(req.params.id)) {
-      res.status(400).json({ message: 'ID inválido' });
-      return;
-    }
     const id = Number.parseInt(req.params.id as string);
     const input = sanitizeRaceUserInput(req);
     
@@ -96,10 +87,6 @@ export async function update(req: Request, res: Response): Promise<void> {
 
 export async function remove(req: AuthenticatedRequest, res: Response): Promise<void> {
   try {
-    if (!validateIdParam(req.params.id)) {
-      res.status(400).json({ message: 'ID inválido' });
-      return;
-    }
     const id = Number.parseInt(req.params.id as string);
     const userPayload = req.user;
     const isAdmin = userPayload?.type === 'admin';

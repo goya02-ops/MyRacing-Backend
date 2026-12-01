@@ -1,5 +1,4 @@
 import { Request, Response, NextFunction } from 'express';
-import { validateIdParam } from '../utils/validations.js';
 import { CombinationService } from './combination.service.js';
 import { parsePagination } from '../shared/pagination.js';
 import { handleControllerError } from '../shared/error.util.js';
@@ -59,10 +58,6 @@ async function getCurrentRaces(req: Request, res: Response) {
 
 async function getOne(req: Request, res: Response) {
   try {
-    if (!validateIdParam(req.params.id)) {
-      res.status(400).json({ message: 'ID inválido' });
-      return;
-    }
     const id = Number.parseInt(req.params.id as string);
     const combination = await CombinationService.findOne(id);
     res.status(200).json({ message: 'Combination found', data: combination });
@@ -87,10 +82,6 @@ async function add(req: Request, res: Response) {
 
 async function update(req: Request, res: Response) {
   try {
-    if (!validateIdParam(req.params.id)) {
-      res.status(400).json({ message: 'ID inválido' });
-      return;
-    }
     const id = Number.parseInt(req.params.id as string);
     const combination = await CombinationService.update(
       id,
@@ -106,10 +97,6 @@ async function update(req: Request, res: Response) {
 
 async function remove(req: Request, res: Response) {
   try {
-    if (!validateIdParam(req.params.id)) {
-      res.status(400).json({ message: 'ID inválido' });
-      return;
-    }
     const id = Number.parseInt(req.params.id as string);
     const combination = await CombinationService.remove(id);
     res.status(200).json({ message: 'Combination deleted', data: combination });

@@ -1,5 +1,4 @@
 import { Request, Response, NextFunction } from 'express';
-import { validateIdParam } from '../utils/validations.js';
 import { SimulatorService } from './simulator.service.js';
 import { handleControllerError } from '../shared/error.util.js';
 
@@ -34,10 +33,6 @@ async function findAll(req: Request, res: Response) {
 
 async function findOne(req: Request, res: Response) {
   try {
-    if (!validateIdParam(req.params.id)) {
-      res.status(400).json({ message: 'ID inválido' });
-      return;
-    }
     const id = Number.parseInt(req.params.id as string);
     const simulator = await SimulatorService.findOne(id);
     res.status(200).json({ message: 'Simulator found: ', data: simulator });
@@ -57,10 +52,6 @@ async function add(req: Request, res: Response) {
 
 async function update(req: Request, res: Response) {
   try {
-    if (!validateIdParam(req.params.id)) {
-      res.status(400).json({ message: 'ID inválido' });
-      return;
-    }
     const id = Number.parseInt(req.params.id as string);
     const simulator = await SimulatorService.update(
       id,
@@ -73,10 +64,6 @@ async function update(req: Request, res: Response) {
 }
 async function remove(req: Request, res: Response) {
   try {
-    if (!validateIdParam(req.params.id)) {
-      res.status(400).json({ message: 'ID inválido' });
-      return;
-    }
     const id = Number.parseInt(req.params.id as string);
     const simulator = await SimulatorService.remove(id);
     res.status(200).json({ message: 'Simulator deleted', data: simulator });

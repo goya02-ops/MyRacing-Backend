@@ -3,8 +3,6 @@
 // controller quede delgado. Molde para la "Familia B".
 import { orm } from '../shared/orm.js';
 import { Circuit } from './circuit.entity.js';
-import { ValidationError } from '../shared/validation-error.js';
-import { validateRequired } from '../utils/validations.js';
 
 export interface CircuitInput {
   denomination: string;
@@ -24,13 +22,6 @@ export const CircuitService = {
   },
 
   async create(data: CircuitInput): Promise<Circuit> {
-    const validationError = validateRequired(
-      data as unknown as Record<string, unknown>,
-      ['denomination'],
-    );
-    if (validationError) {
-      throw new ValidationError(validationError);
-    }
     const em = orm.em;
     const circuit = em.create(Circuit, data);
     await em.flush();

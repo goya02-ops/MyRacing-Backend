@@ -22,7 +22,7 @@ interface ResetToken {
   expiresAt: Date;
 }
 
-const refreshTokenStore = new Map<string, number>();
+const refreshTokenStore = new Set<string>();
 const resetTokens = new Map<string, ResetToken>();
 
 export const TokenService = {
@@ -44,7 +44,7 @@ export const TokenService = {
     const token = jwt.sign(payload, JWT_REFRESH_SECRET, {
       expiresIn: JWT_REFRESH_EXPIRES_IN,
     });
-    this.addRefreshToken(token, user.id as number);
+    this.addRefreshToken(token);
     return token;
   },
 
@@ -56,8 +56,8 @@ export const TokenService = {
     }
   },
 
-  addRefreshToken(token: string, userId: number): void {
-    refreshTokenStore.set(token, userId);
+  addRefreshToken(token: string): void {
+    refreshTokenStore.add(token);
   },
 
   removeRefreshToken(token: string): void {
@@ -66,24 +66,6 @@ export const TokenService = {
 
   hasRefreshToken(token: string): boolean {
     return refreshTokenStore.has(token);
-  },
-
-  // BE-57: al resetear el password se purga el inventario del usuario.
-  revokeRefreshTokensForUser(userId: number): number {
-    let revoked = 0;
-
-    for (const [token, tokenUserId] of refreshTokenStore.entries()) {
-      if (tokenUserId === userId) {
-        refreshTokenStore.delete(token);
-        revoked += 1;
-      }
-    }
-
-    if (revoked > 0) {
-      logger.info('Refresh tokens revoked for user', { userId, revoked });
-    }
-
-    return revoked;
   },
 
   createResetToken(userId: number): string {

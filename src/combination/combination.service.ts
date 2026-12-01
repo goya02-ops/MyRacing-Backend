@@ -17,7 +17,6 @@ import {
   MAX_RACES_PER_COMBINATION,
   RACE_CREATE_BATCH_SIZE,
 } from './combination.logic.js';
-import { validateIdParam } from '../utils/validations.js';
 
 export interface CombinationInput {
   dateFrom: string | Date;
@@ -104,10 +103,6 @@ export const CombinationService = {
     const idCategoryVersion = Number.parseInt(String(data.categoryVersion));
     const idCircuitVersion = Number.parseInt(String(data.circuitVersion));
     const validDate = validateDate(data as unknown as Combination);
-
-    if (!validateIdParam(idCategoryVersion) || !validateIdParam(idCircuitVersion)) {
-      throw new ValidationError('categoryVersion y circuitVersion deben ser IDs válidos');
-    }
 
     if (!validDate) {
       throw new ValidationError('dateFrom must be earlier than dateTo.');

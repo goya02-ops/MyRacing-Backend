@@ -5,8 +5,6 @@ import type { Rel } from '@mikro-orm/mysql';
 import { CategoryVersion } from './category-version.entity.js';
 import { Category } from '../category/category.entity.js';
 import { Simulator } from '../simulator/simulator.entity.js';
-import { ValidationError } from '../shared/validation-error.js';
-import { validateRequired, validateIdParam } from '../utils/validations.js';
 
 export interface CategoryVersionInput {
   status: string;
@@ -30,18 +28,6 @@ export const CategoryVersionService = {
   findOne: findOnePopulated,
 
   async create(data: CategoryVersionInput): Promise<CategoryVersion> {
-    const validationError = validateRequired(
-      data as unknown as Record<string, unknown>,
-      ['status', 'category', 'simulator'],
-    );
-    if (validationError) {
-      throw new ValidationError(validationError);
-    }
-    const categoryId = typeof data.category === 'object' ? data.category?.id ?? data.category : data.category;
-    const simulatorId = typeof data.simulator === 'object' ? data.simulator?.id ?? data.simulator : data.simulator;
-    if (!validateIdParam(categoryId) || !validateIdParam(simulatorId)) {
-      throw new ValidationError('category y simulator deben ser IDs válidos');
-    }
     const em = orm.em;
     const categoryVersion = em.create(CategoryVersion, data);
     await em.flush();
