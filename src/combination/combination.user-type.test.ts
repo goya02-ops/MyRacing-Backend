@@ -11,6 +11,10 @@ import {
   cleanupCatalog,
   type CatalogIds,
 } from '../test/fixtures.js';
+import {
+  isCombinationUserType,
+  COMBINATION_USER_TYPES,
+} from './combination.logic.js';
 
 // Los únicos tipos de usuario válidos para una combinación son los del enum
 // UserType sin `admin`. "Común"/"Premium" son solo texto de la UI del front.
@@ -74,6 +78,26 @@ describe('combination: userType restringido a common/premium', () => {
     expect(res.status).toBe(201);
     return res.body.data.id as number;
   }
+
+  describe('isCombinationUserType (sin DB)', () => {
+    it('solo acepta common y premium', () => {
+      expect(COMBINATION_USER_TYPES).toEqual([
+        UserType.COMMON,
+        UserType.PREMIUM,
+      ]);
+    });
+
+    it.each([UserType.COMMON, UserType.PREMIUM])('"%s" → true', (value) => {
+      expect(isCombinationUserType(value)).toBe(true);
+    });
+
+    it.each([UserType.ADMIN, 'Común', 'Premium', 'COMMON', '', undefined, null, 1])(
+      '%j → false',
+      (value) => {
+        expect(isCombinationUserType(value)).toBe(false);
+      },
+    );
+  });
 
   describe('POST /api/combinations', () => {
     it.each([UserType.COMMON, UserType.PREMIUM])(
