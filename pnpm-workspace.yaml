@@ -1,2 +1,7 @@
+allowBuilds:
+  bcrypt: true
+  esbuild: true
+
 onlyBuiltDependencies:
   - bcrypt
+  - esbuild

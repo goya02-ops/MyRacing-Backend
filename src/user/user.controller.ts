@@ -1,6 +1,9 @@
 import { Request, Response, NextFunction } from 'express';
+import type { AuthenticatedRequest } from '../auth/auth.middleware.js';
 import { UserService } from './user.service.js';
+import { toPublicUser } from './user.utils.js';
 import { validateIdParam } from '../utils/validations.js';
+import { parsePagination } from '../shared/pagination.js';
 import { handleControllerError } from '../shared/error.util.js';
 
 function sanitizeUserInput(req: Request, res: Response, next: NextFunction) {
@@ -22,8 +25,15 @@ function sanitizeUserInput(req: Request, res: Response, next: NextFunction) {
 
 async function getAll(req: Request, res: Response) {
   try {
-    const users = await UserService.findAll();
-    res.status(200).json({ message: 'Find all users', data: users });
+    const pagination = parsePagination(req.query);
+    const { data, total } = await UserService.findAll(pagination);
+    res.status(200).json({
+      message: 'Find all users',
+      data: data.map(toPublicUser),
+      total,
+      limit: pagination.limit,
+      offset: pagination.offset,
+    });
   } catch (error) {
     handleControllerError(error, res);
   }
@@ -38,7 +48,7 @@ async function getOne(req: Request, res: Response) {
 
     const id = Number.parseInt(req.params.id as string);
     const user = await UserService.findOne(id);
-    res.status(200).json({ message: 'User found', data: user });
+    res.status(200).json({ message: 'User found', data: toPublicUser(user) });
   } catch (error) {
     handleControllerError(error, res);
   }
@@ -46,8 +56,8 @@ async function getOne(req: Request, res: Response) {
 
 async function add(req: Request, res: Response) {
   try {
-    const user = await UserService.create(req.body);
-    res.status(201).json({ message: 'User created', data: user });
+    const user = await UserService.create(req.body.sanitizeInput);
+    res.status(201).json({ message: 'User created', data: toPublicUser(user) });
   } catch (error) {
     handleControllerError(error, res);
   }
@@ -62,7 +72,7 @@ async function update(req: Request, res: Response) {
 
     const id = Number.parseInt(req.params.id as string);
     const user = await UserService.update(id, req.body.sanitizeInput);
-    res.status(200).json({ message: 'User updated', data: user });
+    res.status(200).json({ message: 'User updated', data: toPublicUser(user) });
   } catch (error) {
     handleControllerError(error, res);
   }
@@ -77,38 +87,32 @@ async function remove(req: Request, res: Response) {
 
     const id = Number.parseInt(req.params.id as string);
     const user = await UserService.remove(id);
-    res.status(200).json({ message: 'User deleted', data: user });
+    res.status(200).json({ message: 'User deleted', data: toPublicUser(user) });
   } catch (error) {
     handleControllerError(error, res);
   }
 }
 
-async function getMe(req: Request, res: Response) {
+async function getMe(req: AuthenticatedRequest, res: Response) {
   try {
     const user = await UserService.findProfile(req.user?.id);
-    const userWithoutPassword: Record<string, unknown> = { ...user };
-    delete userWithoutPassword.password;
-
     res
       .status(200)
-      .json({ message: 'Usuario encontrado', data: userWithoutPassword });
+      .json({ message: 'Usuario encontrado', data: toPublicUser(user) });
   } catch (error) {
     handleControllerError(error, res);
   }
 }
 
-async function updateMe(req: Request, res: Response) {
+async function updateMe(req: AuthenticatedRequest, res: Response) {
   try {
     const user = await UserService.updateProfile(
       req.user?.id,
-      req.body.sanitizeInput
+      req.body.sanitizeInput,
     );
-
-    const userWithoutPassword: Record<string, unknown> = { ...user };
-    delete userWithoutPassword.password;
     res
       .status(200)
-      .json({ message: 'Perfil actualizado', data: userWithoutPassword });
+      .json({ message: 'Perfil actualizado', data: toPublicUser(user) });
   } catch (error) {
     handleControllerError(error, res);
   }

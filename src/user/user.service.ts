@@ -1,21 +1,53 @@
+// Las reglas de negocio se lanzan como ValidationError y
+// `handleControllerError` las mapea a 400 con el mismo mensaje.
 import bcrypt from 'bcrypt';
 import { orm } from '../shared/orm.js';
 import { ValidationError } from '../shared/validation-error.js';
-import { User, UserType } from './user.entity.js';
+import type { Pagination } from '../shared/pagination.js';
+import { User, type UserType } from './user.entity.js';
 import { isValidEmail, validateRequired } from '../utils/validations.js';
+import {
+  AUTH_CONFIG,
+  PASSWORD_TOO_SHORT_MESSAGE,
+} from '../auth/auth.constants.js';
 
 export interface UserInput {
   userName: string;
   realName: string;
   email: string;
   password: string;
-  type?: UserType;
+  // La entity lo define como Enum no anulable: omitirlo hoy responde 500.
+  type: UserType;
+}
+
+// Único punto por donde una password entra a la DB desde users: valida el
+// mínimo (el mismo del registro) y la guarda hasheada, nunca en texto plano.
+async function withHashedPassword<T extends Partial<UserInput>>(
+  data: T,
+): Promise<T> {
+  if (data.password === undefined) {
+    return data;
+  }
+
+  if (data.password.length < AUTH_CONFIG.MIN_PASSWORD_LENGTH) {
+    throw new ValidationError(PASSWORD_TOO_SHORT_MESSAGE);
+  }
+
+  const password = await bcrypt.hash(data.password, AUTH_CONFIG.BCRYPT_ROUNDS);
+  return { ...data, password };
 }
 
 export const UserService = {
-  async findAll(): Promise<User[]> {
+  async findAll(
+    pagination: Pagination,
+  ): Promise<{ data: User[]; total: number }> {
     const em = orm.em;
-    return em.find(User, {});
+    const [data, total] = await em.findAndCount(User, {}, {
+      orderBy: { id: 'ASC' },
+      limit: pagination.limit,
+      offset: pagination.offset,
+    });
+    return { data, total };
   },
 
   async findOne(id: number): Promise<User> {
@@ -23,6 +55,7 @@ export const UserService = {
     return em.findOneOrFail(User, { id });
   },
 
+  // getMe: el id sale del JWT y puede faltar si el token no lo trae.
   async findProfile(id: number | undefined): Promise<User> {
     const em = orm.em;
     return em.findOneOrFail(User, { id });
@@ -30,7 +63,7 @@ export const UserService = {
 
   async findByEmailOrUserName(
     email: string,
-    userName: string
+    userName: string,
   ): Promise<User | null> {
     const em = orm.em;
     return em.findOne(User, { $or: [{ email }, { userName }] });
@@ -39,7 +72,7 @@ export const UserService = {
   async create(data: UserInput): Promise<User> {
     const validationError = validateRequired(
       data as unknown as Record<string, unknown>,
-      ['userName', 'realName', 'email', 'password']
+      ['userName', 'realName', 'email', 'password'],
     );
     if (validationError) {
       throw new ValidationError(validationError);
@@ -53,9 +86,7 @@ export const UserService = {
       throw new ValidationError('userName debe tener al menos 3 caracteres');
     }
 
-    if (!data.password || data.password.length < 6) {
-      throw new ValidationError('La contraseña debe tener al menos 6 caracteres');
-    }
+    const input = await withHashedPassword(data);
 
     const em = orm.em;
 
@@ -65,16 +96,11 @@ export const UserService = {
 
     if (existingUser) {
       throw new ValidationError(
-        'El email o nombre de usuario ya está registrado'
+        'El email o nombre de usuario ya está registrado',
       );
     }
 
-    const hashedPassword = await bcrypt.hash(data.password, 10);
-    const user = em.create(User, {
-      ...data,
-      type: data.type ?? UserType.COMMON,
-      password: hashedPassword,
-    });
+    const user = em.create(User, input);
     await em.flush();
     return user;
   },
@@ -83,72 +109,28 @@ export const UserService = {
     const em = orm.em;
     const user = await em.findOneOrFail(User, { id });
 
-    if (data.email) {
-      if (!isValidEmail(data.email)) {
-        throw new ValidationError('El formato del email es inválido');
-      }
-
-      const duplicate = await em.findOne(User, {
-        email: data.email,
-        id: { $ne: id },
-      });
-      if (duplicate) {
-        throw new ValidationError(
-          'El email o nombre de usuario ya está registrado'
-        );
-      }
+    if (data.email && !isValidEmail(data.email)) {
+      throw new ValidationError('El formato del email es inválido');
     }
 
-    if (data.password) {
-      if (data.password.length < 6) {
-        throw new ValidationError('La contraseña debe tener al menos 6 caracteres');
-      }
-      data.password = await bcrypt.hash(data.password, 10);
-    }
-
-    if (data.userName) {
-      if (data.userName.length < 3) {
-        throw new ValidationError('userName debe tener al menos 3 caracteres');
-      }
-      const duplicateUserName = await em.findOne(User, {
-        userName: data.userName,
-        id: { $ne: id },
-      });
-      if (duplicateUserName) {
-        throw new ValidationError(
-          'El email o nombre de usuario ya está registrado'
-        );
-      }
-    }
-
-    em.assign(user, data);
+    em.assign(user, await withHashedPassword(data));
     await em.flush();
     return user;
   },
 
+  // El usuario no puede elevar su propio tipo: se descarta del payload.
   async updateProfile(
     id: number | undefined,
-    data: Partial<UserInput>
+    data: Partial<UserInput>,
   ): Promise<User> {
     const em = orm.em;
     const user = await em.findOneOrFail(User, { id });
 
-    if (data.email) {
-      if (!isValidEmail(data.email)) {
-        throw new ValidationError('El formato del email es inválido');
-      }
-      const duplicate = await em.findOne(User, {
-        email: data.email,
-        id: { $ne: id },
-      });
-      if (duplicate) {
-        throw new ValidationError(
-          'El email o nombre de usuario ya está registrado'
-        );
-      }
+    if (data.email && !isValidEmail(data.email)) {
+      throw new ValidationError('El formato del email es inválido');
     }
 
-    const sanitizedInput = { ...data };
+    const sanitizedInput = await withHashedPassword({ ...data });
     delete sanitizedInput.type;
 
     em.assign(user, sanitizedInput);
