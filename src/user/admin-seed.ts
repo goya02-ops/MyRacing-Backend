@@ -2,7 +2,10 @@ import bcrypt from 'bcrypt';
 import { orm } from '../shared/orm.js';
 import { logger } from '../shared/logger.js';
 import { isValidEmail } from '../utils/validations.js';
-import { AUTH_CONFIG, PASSWORD_TOO_SHORT_MESSAGE } from '../auth/auth.constants.js';
+import {
+  AUTH_CONFIG,
+  PASSWORD_TOO_SHORT_MESSAGE,
+} from '../auth/auth.constants.js';
 import { User, UserType } from './user.entity.js';
 
 export interface AdminSeedCredentials {
@@ -10,7 +13,7 @@ export interface AdminSeedCredentials {
   password?: string;
 }
 
-const ADMIN_REAL_NAME = 'Administrador';
+export const ADMIN_REAL_NAME = 'Administrador';
 
 const INCOMPLETE_CONFIG_MESSAGE =
   'Configuración incompleta del admin inicial: SEED_ADMIN_EMAIL y SEED_ADMIN_PASSWORD deben definirse juntas';
@@ -36,7 +39,11 @@ export async function seedAdmin({ email, password }: AdminSeedCredentials): Prom
   // Corre al arrancar, fuera de cualquier RequestContext: necesita su propio EntityManager.
   const em = orm.em.fork();
 
-  const existingUser = await em.findOne(User, { email });
+  // El admin se crea con userName = email: un usuario que ya tenga ese email como
+  // userName también choca (mismo criterio que el registro).
+  const existingUser = await em.findOne(User, {
+    $or: [{ email }, { userName: email }],
+  });
   if (existingUser) {
     // Nunca se pisa un usuario existente: cambiar su password o rol por env sería un efecto silencioso.
     logger.info('Admin inicial ya existe, no se modifica', { email });
