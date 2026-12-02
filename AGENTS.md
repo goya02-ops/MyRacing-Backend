@@ -30,7 +30,7 @@ Verificación antes de commitear: `pnpm lint && pnpm build`.
 
 Ver `.env.example`: `DB_*`, `JWT_SECRET`, `JWT_REFRESH_SECRET`, `MERCADOPAGO_ACCESS_TOKEN`, `URL_FRONTEND/BACKEND/WEBHOOK_MP`.
 * Dev: `docker compose -f ../compose.dev.yaml up -d` → puerto **3307**, user `admin`.
-* Dos modos de dev (README de DevOps): local (lo de arriba + `pnpm dev`) o todo en Docker (`docker compose up --build` desde DevOps). Los Dockerfiles de dev viven en DevOps: **nunca** agregar un `Dockerfile` acá (Railway lo usaría para el deploy en vez del buildpack).
+* Dos modos de dev (README de DevOps): local (lo de arriba + `pnpm dev`) o todo en Docker (`docker compose up --build` desde DevOps). El Dockerfile de dev vive en DevOps: **nunca** agregar un `Dockerfile` acá (Railway lo usaría para el deploy en vez del buildpack).
 * CI: MySQL efímera con `docker run` → puerto **3306** (sin `services:`; secrets solo vía `env:` del step, nunca en `run:`).
 
 ## Estructura
