@@ -40,3 +40,5 @@ Ver `.env.example`: `DB_*`, `JWT_SECRET`, `JWT_REFRESH_SECRET`, `MERCADOPAGO_ACC
 ## Referencias
 
 Metodología, gates, multi-chat y E2E: única fuente en el `AGENTS.md` raíz de DevOps. Skills vendoreadas en `.agents/skills/` (cargar solo si aplica); tests solo con Vitest + supertest.
+
+Tablero Kanban `MyRacing`: al abrir la PR contra `develop`, la issue pasa a **In review** (flujo completo en `README.md`).
