@@ -6,13 +6,16 @@ import { app } from '../app.js';
 import { orm } from '../shared/orm.js';
 import { AUTH_CONFIG } from '../auth/auth.constants.js';
 import { User, UserType } from './user.entity.js';
-import { seedAdmin } from './admin-seed.js';
+import { seedAdmin, ADMIN_REAL_NAME } from './admin-seed.js';
 
 // El seed del admin toma email y password de variables de entorno al arrancar.
 // Este archivo hace un solo login para no chocar con el limitador de login
 // (5 intentos por IP cada 15 minutos).
 
-const ADMIN_REAL_NAME = 'Administrador';
+const INCOMPLETE_CONFIG_ERROR = /SEED_ADMIN_EMAIL y SEED_ADMIN_PASSWORD/;
+const INVALID_EMAIL_ERROR = /SEED_ADMIN_EMAIL inválido/;
+const INVALID_PASSWORD_ERROR = /SEED_ADMIN_PASSWORD inválida/;
+
 const createdEmails: string[] = [];
 
 function uniqueAdminEmail(): string {
@@ -62,7 +65,9 @@ describe('seedAdmin: alta del usuario admin desde variables de entorno', () => {
     it('con email pero sin password lanza error y no crea el usuario', async () => {
       const email = uniqueAdminEmail();
 
-      await expect(seedAdmin({ email })).rejects.toThrow(Error);
+      await expect(seedAdmin({ email })).rejects.toThrow(
+        INCOMPLETE_CONFIG_ERROR,
+      );
 
       expect(await findUsersByEmail(email)).toHaveLength(0);
     });
@@ -71,7 +76,7 @@ describe('seedAdmin: alta del usuario admin desde variables de entorno', () => {
       const usersBefore = await countSeededAdmins();
 
       await expect(seedAdmin({ password: uniquePassword() })).rejects.toThrow(
-        Error,
+        INCOMPLETE_CONFIG_ERROR,
       );
 
       expect(await countSeededAdmins()).toBe(usersBefore);
@@ -85,7 +90,7 @@ describe('seedAdmin: alta del usuario admin desde variables de entorno', () => {
 
       await expect(
         seedAdmin({ email: invalidEmail, password: uniquePassword() }),
-      ).rejects.toThrow(Error);
+      ).rejects.toThrow(INVALID_EMAIL_ERROR);
 
       expect(await findUsersByEmail(invalidEmail)).toHaveLength(0);
     });
@@ -96,9 +101,20 @@ describe('seedAdmin: alta del usuario admin desde variables de entorno', () => {
 
       await expect(
         seedAdmin({ email, password: shortPassword }),
-      ).rejects.toThrow(Error);
+      ).rejects.toThrow(INVALID_PASSWORD_ERROR);
 
       expect(await findUsersByEmail(email)).toHaveLength(0);
+    });
+
+    it('con password de exactamente el largo mínimo crea el admin', async () => {
+      const email = uniqueAdminEmail();
+      const minLengthPassword = 'x'.repeat(AUTH_CONFIG.MIN_PASSWORD_LENGTH);
+
+      await seedAdmin({ email, password: minLengthPassword });
+
+      const users = await findUsersByEmail(email);
+      expect(users).toHaveLength(1);
+      expect(users[0].type).toBe(UserType.ADMIN);
     });
   });
 
@@ -190,6 +206,32 @@ describe('seedAdmin: alta del usuario admin desde variables de entorno', () => {
       expect(users).toHaveLength(1);
       expect(users[0].type).toBe(UserType.COMMON);
       expect(users[0].password).toBe(existing.password);
+    });
+
+    it('no crea el admin si otro usuario ya usa ese email como userName', async () => {
+      const seedEmail = uniqueAdminEmail();
+      const em = orm.em.fork();
+      const existing = em.create(User, {
+        userName: seedEmail,
+        realName: 'Usuario Existente',
+        email: uniqueAdminEmail(),
+        password: await bcrypt.hash(
+          uniquePassword(),
+          AUTH_CONFIG.BCRYPT_ROUNDS,
+        ),
+        type: UserType.COMMON,
+      });
+      await em.persistAndFlush(existing);
+
+      await seedAdmin({ email: seedEmail, password: uniquePassword() });
+
+      expect(await findUsersByEmail(seedEmail)).toHaveLength(0);
+      const usersWithUserName = await orm.em
+        .fork()
+        .find(User, { userName: seedEmail });
+      expect(usersWithUserName).toHaveLength(1);
+      expect(usersWithUserName[0].type).toBe(UserType.COMMON);
+      expect(usersWithUserName[0].password).toBe(existing.password);
     });
   });
 });
