@@ -20,3 +20,7 @@ export const DB_PORT = process.env.DB_PORT || '3306';
 export const DB_NAME = process.env.DB_NAME || 'myracing';
 export const DB_USER = process.env.DB_USER || '';
 export const DB_PASSWORD = process.env.DB_PASSWORD || '';
+
+// Opcionales: si se definen las dos, al arrancar se crea ese admin si no existe.
+export const SEED_ADMIN_EMAIL = process.env.SEED_ADMIN_EMAIL;
+export const SEED_ADMIN_PASSWORD = process.env.SEED_ADMIN_PASSWORD;
