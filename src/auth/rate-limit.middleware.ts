@@ -1,28 +1,42 @@
 import rateLimit from 'express-rate-limit';
 
-export const loginRateLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 5,
-  message: { message: 'Demasiados intentos de login. Intenta de nuevo en 15 minutos.' },
-  standardHeaders: true,
-  legacyHeaders: false,
-  validate: { xForwardedForHeader: false },
-});
+function createRateLimiter(windowMs: number, max: number, message: string) {
+  return rateLimit({
+    windowMs,
+    max,
+    message: { message },
+    standardHeaders: true,
+    legacyHeaders: false,
+    validate: { xForwardedForHeader: false },
+  });
+}
 
-export const registerRateLimiter = rateLimit({
-  windowMs: 60 * 60 * 1000,
-  max: 3,
-  message: { message: 'Demasiados registros. Intenta de nuevo en una hora.' },
-  standardHeaders: true,
-  legacyHeaders: false,
-  validate: { xForwardedForHeader: false },
-});
+export const loginRateLimiter = createRateLimiter(
+  15 * 60 * 1000,
+  5,
+  'Demasiados intentos de login. Intenta de nuevo en 15 minutos.',
+);
 
-export const refreshRateLimiter = rateLimit({
-  windowMs: 60 * 1000,
-  max: 10,
-  message: { message: 'Demasiadas solicitudes de refresh. Intenta de nuevo en un minuto.' },
-  standardHeaders: true,
-  legacyHeaders: false,
-  validate: { xForwardedForHeader: false },
-});
+export const registerRateLimiter = createRateLimiter(
+  60 * 60 * 1000,
+  3,
+  'Demasiados registros. Intenta de nuevo en una hora.',
+);
+
+export const refreshRateLimiter = createRateLimiter(
+  60 * 1000,
+  10,
+  'Demasiadas solicitudes de refresh. Intenta de nuevo en un minuto.',
+);
+
+export const forgotPasswordRateLimiter = createRateLimiter(
+  15 * 60 * 1000,
+  5,
+  'Demasiadas solicitudes de recuperación. Intenta de nuevo en 15 minutos.',
+);
+
+export const resetPasswordRateLimiter = createRateLimiter(
+  15 * 60 * 1000,
+  10,
+  'Demasiados intentos de restablecimiento. Intenta de nuevo en 15 minutos.',
+);
