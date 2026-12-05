@@ -82,4 +82,14 @@ describe('POST /api/auth/reset-password: revocación de refresh tokens', () => {
     expect(res.status).toBe(200);
     expect(res.body.accessToken).toEqual(expect.any(String));
   });
+
+  it('rechaza con 400 una nueva contraseña menor a 8 caracteres', async () => {
+    const token = TokenService.createResetToken(bystander.id);
+    const res = await request(app)
+      .post('/api/auth/reset-password')
+      .send({ token, newPassword: '123' });
+
+    expect(res.status).toBe(400);
+    TokenService.removeResetToken(token);
+  });
 });
