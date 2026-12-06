@@ -8,7 +8,6 @@ import {
   beforeEach,
 } from 'vitest';
 import crypto from 'crypto';
-import jwt from 'jsonwebtoken';
 import request from 'supertest';
 //***********************************************************
 //SUPLANTACIÓN DE FUNCIONES DE MERCADOPAGO Y UTILS PARA TESTS
@@ -36,7 +35,8 @@ vi.mock('mercadopago', async (importOriginal) => {
 import { Preference, Payment } from 'mercadopago';
 import { app } from '../app.js';
 import { orm } from '../shared/orm.js';
-import { MERCADOPAGO_ACCESS_TOKEN, JWT_SECRET } from '../shared/config.js';
+import { MERCADOPAGO_ACCESS_TOKEN } from '../shared/config.js';
+import { TokenService } from '../auth/token.service.js';
 import { User, UserType } from '../user/user.entity.js';
 import { Membership } from '../membership/membership.entity.js';
 import {
@@ -55,7 +55,11 @@ const paymentGet = vi.mocked(Payment.prototype.get);
 
 //Simular usuario y generar JWT para autenticación en tests
 function signJwt(user: User, type: string): string {
-  return jwt.sign({ id: user.id, userName: user.userName, type }, JWT_SECRET);
+  return TokenService.generateAccessToken({
+    id: user.id,
+    userName: user.userName,
+    type,
+  } as User);
 }
 
 //Construye la firma OFICIAL de MercadoPago para los tests de webhook:

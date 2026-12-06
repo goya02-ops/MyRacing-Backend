@@ -2,10 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import request from 'supertest';
 import bcrypt from 'bcrypt';
-import jwt from 'jsonwebtoken';
 import { app } from '../app.js';
 import { orm } from '../shared/orm.js';
-import { JWT_SECRET } from '../shared/config.js';
+import { TokenService } from '../auth/token.service.js';
 import { User, UserType } from './user.entity.js';
 import { Combination } from '../combination/combination.entity.js';
 import { Race } from '../race/race.entity.js';
@@ -53,10 +52,11 @@ function uniquePassword(): string {
 }
 
 function userToken(user: User): string {
-  return jwt.sign(
-    { id: user.id, userName: user.userName, type: UserType.COMMON },
-    JWT_SECRET,
-  );
+  return TokenService.generateAccessToken({
+    id: user.id,
+    userName: user.userName,
+    type: UserType.COMMON,
+  } as User);
 }
 
 async function findPersistedUser(id: number): Promise<User> {

@@ -1,6 +1,5 @@
-import jwt from 'jsonwebtoken';
 import { orm } from '../shared/orm.js';
-import { JWT_SECRET } from '../shared/config.js';
+import { TokenService } from '../auth/token.service.js';
 import { Simulator } from '../simulator/simulator.entity.js';
 import { Category } from '../category/category.entity.js';
 import { Circuit } from '../circuit/circuit.entity.js';
@@ -16,7 +15,11 @@ import { User, UserType } from '../user/user.entity.js';
 
 // `authenticateToken` solo verifica la firma; `requireAdmin` exige type admin.
 export function adminToken(): string {
-  return jwt.sign({ id: 1, userName: 'test-admin', type: 'admin' }, JWT_SECRET);
+  return TokenService.generateAccessToken({
+    id: 1,
+    userName: 'test-admin',
+    type: UserType.ADMIN,
+  } as User);
 }
 
 export interface CatalogIds {

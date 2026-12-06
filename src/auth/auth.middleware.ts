@@ -1,13 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
-import jwt from 'jsonwebtoken';
-import { JWT_SECRET } from '../shared/config.js';
+import { TokenService, type TokenPayload } from './token.service.js';
 
-// Payload que TokenService firma en el JWT (ver token.service.ts)
-export interface AuthTokenPayload {
-  id: number;
-  userName: string;
-  type: string;
-}
+export type AuthTokenPayload = TokenPayload;
 
 // Request con el usuario autenticado (lo setea authenticateToken)
 export interface AuthenticatedRequest extends Request {
@@ -23,13 +17,14 @@ export function authenticateToken(req: AuthenticatedRequest, res: Response, next
     return;
   }
 
-  try {
-    const decoded = jwt.verify(token, JWT_SECRET) as AuthTokenPayload;
-    req.user = decoded;
-    next();
-  } catch {
+  const decoded = TokenService.verifyAccessToken(token);
+  if (!decoded) {
     res.status(403).json({ message: 'Token inválido o expirado' });
+    return;
   }
+
+  req.user = decoded;
+  next();
 }
 
 
