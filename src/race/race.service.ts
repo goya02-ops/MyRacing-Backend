@@ -1,6 +1,6 @@
-// BE-22: patrón service replicado de Familia A/B. Conserva las reglas de
-// BE-17 (validar SIEMPRE la entidad fusionada en update) y el re-fetch con
-// populate de combination en create/update.
+// Patrón service replicado de Familia A/B. Conserva la regla de validar
+// SIEMPRE la entidad fusionada en update y el re-fetch con populate de
+// combination en create/update.
 import type { RequiredEntityData, EntityData } from '@mikro-orm/mysql';
 import { orm } from '../shared/orm.js';
 import { ValidationError } from '../shared/validation-error.js';
@@ -29,15 +29,15 @@ export const RaceService = {
     nextLimit: unknown,
     combination: string | number,
   ): Promise<CurrentRacesResult> {
-    if (!validateIdParam(combination)) {
+    const idCombination = parseIdParam(combination);
+    if (idCombination === null) {
       throw new ValidationError('ID de combinación inválido');
     }
 
     const em = orm.em;
-    // BE-13: la ruta es publica; sin clamp un cliente pedia limites gigantes.
+    // La ruta es publica; sin clamp un cliente pedia limites gigantes.
     const limitPrev = clampLimit(previousLimit, 5);
     const limitNext = clampLimit(nextLimit, 5);
-    const idCombination = Number.parseInt(String(combination));
     const currentDate = new Date();
 
     const [previousRaces, nextRaces] = await Promise.all([
