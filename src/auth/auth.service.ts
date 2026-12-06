@@ -169,14 +169,15 @@ export const AuthService = {
   },
 
   async forgotPassword(email: string): Promise<{ success: boolean; message: string }> {
-    if (!email) {
+    const normalizedEmail = typeof email === 'string' ? email.trim() : '';
+    if (!normalizedEmail) {
       return { success: false, message: 'Email requerido' };
     }
 
     TokenService.cleanupExpiredTokens();
 
     const em = orm.em;
-    const user = await em.findOne(User, { email });
+    const user = await em.findOne(User, { email: normalizedEmail });
 
     if (!user || !user.id) {
       return { success: true, message: 'Si el email existe, recibirás las instrucciones para restablecer tu contraseña' };
@@ -187,7 +188,7 @@ export const AuthService = {
     const emailSent = await EmailService.sendPasswordResetEmail(user.email, user.userName, token);
 
     if (!emailSent) {
-      logger.error('Failed to send password reset email', { email: user.email });
+      logger.error('Failed to send password reset email', undefined, { email: user.email });
     }
 
     return { success: true, message: 'Si el email existe, recibirás las instrucciones para restablecer tu contraseña' };
@@ -196,6 +197,10 @@ export const AuthService = {
   async resetPassword(token: string, newPassword: string): Promise<AuthResult> {
     if (!token || !newPassword) {
       return { success: false, message: 'Token y nueva contraseña son requeridos' };
+    }
+
+    if (newPassword.length < AUTH_CONFIG.MIN_PASSWORD_LENGTH) {
+      return { success: false, message: PASSWORD_TOO_SHORT_MESSAGE };
     }
 
     TokenService.cleanupExpiredTokens();

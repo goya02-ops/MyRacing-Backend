@@ -1,10 +1,32 @@
 import dotenv from 'dotenv';
 dotenv.config();
 
-export const JWT_SECRET =
-  process.env.JWT_SECRET || 'fallback_secret_no_usar_en_produccion';
-export const JWT_REFRESH_SECRET =
-  process.env.JWT_REFRESH_SECRET || 'refresh_secret_diferente';
+/**
+ * Resolves and validates JWT secrets from the environment, failing fast if any is missing or reused.
+ */
+export function resolveJwtSecrets(
+  env: NodeJS.ProcessEnv = process.env,
+): { jwtSecret: string; jwtRefreshSecret: string } {
+  const jwtSecret = env.JWT_SECRET?.trim();
+  const jwtRefreshSecret = env.JWT_REFRESH_SECRET?.trim();
+
+  if (!jwtSecret) {
+    throw new Error('JWT_SECRET is required');
+  }
+  if (!jwtRefreshSecret) {
+    throw new Error('JWT_REFRESH_SECRET is required');
+  }
+  if (jwtSecret === jwtRefreshSecret) {
+    throw new Error('JWT_SECRET and JWT_REFRESH_SECRET must be different');
+  }
+
+  return { jwtSecret, jwtRefreshSecret };
+}
+
+const { jwtSecret, jwtRefreshSecret } = resolveJwtSecrets();
+
+export const JWT_SECRET = jwtSecret;
+export const JWT_REFRESH_SECRET = jwtRefreshSecret;
 export const JWT_EXPIRES_IN = '15m';
 export const JWT_REFRESH_EXPIRES_IN = '7d';
 export const MERCADOPAGO_ACCESS_TOKEN = process.env.MERCADOPAGO_ACCESS_TOKEN;

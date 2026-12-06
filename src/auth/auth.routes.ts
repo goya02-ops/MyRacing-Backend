@@ -4,6 +4,8 @@ import {
   loginRateLimiter,
   registerRateLimiter,
   refreshRateLimiter,
+  forgotPasswordRateLimiter,
+  resetPasswordRateLimiter,
 } from './rate-limit.middleware.js';
 
 export const authRouter = Router();
@@ -16,5 +18,13 @@ authRouter.post(
   AuthController.refreshAccessToken,
 );
 authRouter.post('/logout', AuthController.logout);
-authRouter.post('/forgot-password', AuthController.forgotPassword);
-authRouter.post('/reset-password', AuthController.resetPassword);
+authRouter.post(
+  '/forgot-password',
+  forgotPasswordRateLimiter,
+  AuthController.forgotPassword,
+);
+authRouter.post(
+  '/reset-password',
+  resetPasswordRateLimiter,
+  AuthController.resetPassword,
+);

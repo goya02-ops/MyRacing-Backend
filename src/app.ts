@@ -21,6 +21,8 @@ import { allowedOriginsFrom } from './shared/cors.js';
 import cors from 'cors';
 
 export const app = express();
+// Detrás de reverse proxy (Railway), tomar la IP real del cliente para rate limiting.
+app.set('trust proxy', 1);
 // BE-26: no exponer que el server usa Express (fingerprinting -> menos info al atacante).
 app.disable('x-powered-by');
 app.use(express.json());
