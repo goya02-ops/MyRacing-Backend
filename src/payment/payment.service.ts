@@ -349,8 +349,8 @@ async function activatePremiumUser(userId: number): Promise<void> {
     return;
   }
 
-  // Solo actualizar si no es premium
-  if (user.type !== UserType.PREMIUM) {
+  // Solo promover usuarios comunes: nunca degradar un ADMIN a PREMIUM.
+  if (user.type === UserType.COMMON) {
     user.type = UserType.PREMIUM;
     await em.flush();
     logger.info('User upgraded to PREMIUM', { userId });

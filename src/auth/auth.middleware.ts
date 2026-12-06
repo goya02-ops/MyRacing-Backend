@@ -19,7 +19,7 @@ export function authenticateToken(req: AuthenticatedRequest, res: Response, next
 
   const decoded = TokenService.verifyAccessToken(token);
   if (!decoded) {
-    res.status(403).json({ message: 'Token inválido o expirado' });
+    res.status(401).json({ message: 'Token inválido o expirado' });
     return;
   }
 

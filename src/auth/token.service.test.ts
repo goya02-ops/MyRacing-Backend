@@ -4,6 +4,7 @@ import jwt from 'jsonwebtoken';
 import { TokenService } from './token.service.js';
 import {
   authenticateToken,
+  requireAdmin,
   type AuthenticatedRequest,
 } from './auth.middleware.js';
 import { TOKEN_TYPES } from './auth.constants.js';
@@ -173,7 +174,7 @@ describe('authenticateToken middleware', () => {
     });
   });
 
-  it('rechaza con 403 si se envía un refresh token en lugar de un access token', () => {
+  it('rechaza con 401 si se envía un refresh token en lugar de un access token', () => {
     const refreshToken = TokenService.generateRefreshToken(mockUser);
     const req = {
       headers: { authorization: `Bearer ${refreshToken}` },
@@ -184,8 +185,26 @@ describe('authenticateToken middleware', () => {
     authenticateToken(req, res, next);
 
     expect(next).not.toHaveBeenCalled();
-    expect(res.status).toHaveBeenCalledWith(403);
+    expect(res.status).toHaveBeenCalledWith(401);
 
     TokenService.removeRefreshToken(refreshToken);
+  });
+
+  it('requireAdmin rechaza con 403 cuando el usuario autenticado no es admin', () => {
+    const req = {
+      user: {
+        id: 42,
+        userName: 'driver_42',
+        type: UserType.COMMON,
+        tokenType: TOKEN_TYPES.ACCESS,
+      },
+    } as AuthenticatedRequest;
+    const res = mockResponse();
+    const next = vi.fn() as unknown as NextFunction;
+
+    requireAdmin(req, res, next);
+
+    expect(next).not.toHaveBeenCalled();
+    expect(res.status).toHaveBeenCalledWith(403);
   });
 });

@@ -11,6 +11,20 @@ import {
 } from './payment.service.js';
 import { sanitizePaymentInput } from './payment.utils.js';
 
+function rejectIfPremiumOrAdmin(
+  userType: string | undefined,
+  res: Response,
+): boolean {
+  const normalized = userType?.toLowerCase();
+  if (normalized === 'premium' || normalized === 'admin') {
+    res.status(400).json({
+      message: 'User is already premium or admin',
+    });
+    return true;
+  }
+  return false;
+}
+
 /**
  * Handler para crear una preferencia de pago.
  * El frontend usa esta preferencia para mostrar el checkout de MP.
@@ -25,21 +39,17 @@ export async function createPreferenceHandler(
   try {
     const userPayload = req.user!;
 
-    // Verificar que el usuario no sea ya premium o admin
-    if (
-      userPayload.type === 'premium' ||
-      userPayload.type === 'admin' ||
-      userPayload.type === 'Admin'
-    ) {
-      res.status(400).json({
-        message: 'User is already premium or admin',
-      });
+    if (rejectIfPremiumOrAdmin(userPayload.type, res)) {
       return;
     }
 
     // Obtener datos del usuario desde la DB
     const em = orm.em;
     const user = await em.findOneOrFail(User, { id: userPayload.id });
+
+    if (rejectIfPremiumOrAdmin(user.type, res)) {
+      return;
+    }
 
     // Llamar al service
     const result = await createPreferenceService(
@@ -76,6 +86,10 @@ export async function processPaymentHandler(
   try {
     const userPayload = req.user!;
 
+    if (rejectIfPremiumOrAdmin(userPayload.type, res)) {
+      return;
+    }
+
     // Sanitizar y validar input
     const input = sanitizePaymentInput(req.body);
 
@@ -89,6 +103,10 @@ export async function processPaymentHandler(
     // Obtener usuario desde DB
     const em = orm.em;
     const user = await em.findOneOrFail(User, { id: userPayload.id });
+
+    if (rejectIfPremiumOrAdmin(user.type, res)) {
+      return;
+    }
 
     // Llamar al service
     const result = await processPaymentService(user.id!, user.email, input);

@@ -411,6 +411,55 @@ describe('payment', () => {
     expect(JSON.stringify(res.body)).not.toContain('MP interno');
   });
 
+  it('13. process-payment con usuario premium o admin → 400 sin llamar a MP', async () => {
+    const token = signJwt({ id: 999998, userName: 'vip' } as User, 'premium');
+    const res = await request(app)
+      .post('/api/payment/process-payment')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ token: 'tok_test', payment_method_id: 'visa' });
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ message: 'User is already premium or admin' });
+    expect(paymentCreate).not.toHaveBeenCalled();
+  });
+
+  it('14. webhook aprobado para admin no lo degrada a premium', async () => {
+    const em = orm.em.fork();
+    const admin = em.create(User, {
+      userName: `be11_adm_${Date.now()}`,
+      realName: 'Admin Test',
+      email: `be11_adm_${Date.now()}@test.local`,
+      password: 'test_password',
+      type: UserType.ADMIN,
+    });
+    await em.persistAndFlush(admin);
+    userIds.push(admin.id!);
+
+    const dataId = '99887';
+    paymentGet.mockResolvedValue({
+      status: 'approved',
+      id: 99887,
+      external_reference: String(admin.id),
+    } as never);
+    const ts = freshTs();
+    const res = await request(app)
+      .post('/api/payment/wh-mp')
+      .query({ 'data.id': dataId, type: 'payment' })
+      .set(
+        'x-signature',
+        mpOfficialSignature(
+          dataId,
+          WEBHOOK_TEST_REQUEST_ID,
+          ts,
+          MERCADOPAGO_ACCESS_TOKEN as string,
+        ),
+      )
+      .set('x-request-id', WEBHOOK_TEST_REQUEST_ID)
+      .send({ type: 'payment', data: { id: dataId } });
+
+    expect(res.status).toBe(200);
+    expect((await freshUser(admin.id!)).type).toBe(UserType.ADMIN);
+  });
+
   describe('utils puros (sin DB ni MP)', () => {
     it('8a. validador oficial: firma válida con secret correcto → true', async () => {
       const dataId = '12345';
