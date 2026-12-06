@@ -10,6 +10,7 @@ import { Combination } from '../combination/combination.entity.js';
 import { Membership } from '../membership/membership.entity.js';
 import { Race } from '../race/race.entity.js';
 import { RaceUser } from '../race-user/race-user.entity.js';
+import { RefreshToken } from '../auth/refresh-token.entity.js';
 import { Simulator } from '../simulator/simulator.entity.js';
 import { User } from '../user/user.entity.js';
 
@@ -23,6 +24,7 @@ export const orm = await MikroORM.init({
     Membership,
     Race,
     RaceUser,
+    RefreshToken,
     Simulator,
     User,
   ],

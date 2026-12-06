@@ -3,6 +3,7 @@ import { orm } from '../shared/orm.js';
 import { User, UserType } from '../user/user.entity.js';
 import { isValidEmail, validateRequired } from '../utils/validations.js';
 import { TokenService } from './token.service.js';
+import { RefreshTokenStore } from './refresh-token.store.js';
 import { EmailService } from './email.service.js';
 import { AUTH_CONFIG, PASSWORD_TOO_SHORT_MESSAGE } from './auth.constants.js';
 import { toPublicUser, type PublicUser } from '../user/user.utils.js';
@@ -32,7 +33,10 @@ export const AuthService = {
   async register(input: RegisterInput): Promise<AuthResult> {
     const { userName, realName, email, password } = input;
 
-    const validationError = validateRequired({ userName, email, password }, ['userName', 'email', 'password']);
+    const validationError = validateRequired(
+      { userName, realName, email, password },
+      ['userName', 'realName', 'email', 'password'],
+    );
     if (validationError) {
       return { success: false, message: validationError };
     }
@@ -75,6 +79,7 @@ export const AuthService = {
 
     const accessToken = TokenService.generateAccessToken(user);
     const refreshToken = TokenService.generateRefreshToken(user);
+    await RefreshTokenStore.save(refreshToken, user.id!);
 
     return {
       success: true,
@@ -111,6 +116,7 @@ export const AuthService = {
 
     const accessToken = TokenService.generateAccessToken(user);
     const refreshToken = TokenService.generateRefreshToken(user);
+    await RefreshTokenStore.save(refreshToken, user.id!);
 
     logger.info('User logged in', { userId: user.id });
 
@@ -128,7 +134,7 @@ export const AuthService = {
       return { success: false, message: 'Refresh token no proporcionado' };
     }
 
-    TokenService.removeRefreshToken(refreshToken);
+    await RefreshTokenStore.remove(refreshToken);
     logger.info('User logged out', { refreshToken: refreshToken.substring(0, 10) + '...' });
 
     return { success: true, message: 'Sesión cerrada exitosamente' };
@@ -139,14 +145,14 @@ export const AuthService = {
       return { success: false, message: 'Refresh token no proporcionado' };
     }
 
-    if (!TokenService.hasRefreshToken(refreshToken)) {
+    if (!(await RefreshTokenStore.has(refreshToken))) {
       return { success: false, message: 'Refresh token inválido o revocado' };
     }
 
     const decoded = TokenService.verifyRefreshToken(refreshToken);
 
     if (!decoded) {
-      TokenService.removeRefreshToken(refreshToken);
+      await RefreshTokenStore.remove(refreshToken);
       return { success: false, message: 'Refresh token inválido o expirado' };
     }
 
@@ -221,7 +227,7 @@ export const AuthService = {
     user.password = await bcrypt.hash(newPassword, AUTH_CONFIG.BCRYPT_ROUNDS);
     await em.flush();
 
-    TokenService.revokeRefreshTokensByUserId(validation.userId);
+    await RefreshTokenStore.revokeByUserId(validation.userId);
     TokenService.removeResetToken(token);
 
     logger.info('Password reset successfully, refresh tokens revoked', { userId: user.id });
