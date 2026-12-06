@@ -182,8 +182,9 @@ describe('rutas de users: la password se guarda hasheada', () => {
     expect(await bcrypt.compare(newPassword, persisted.password)).toBe(true);
   });
 
-  it('PUT /api/users/me guarda la password nueva hasheada y no la devuelve', async () => {
+  it('PUT /api/users/me guarda la password nueva hasheada, revoca refresh tokens y no la devuelve', async () => {
     const newPassword = uniquePassword();
+    const priorRefreshToken = TokenService.generateRefreshToken(user);
 
     const res = await request(app)
       .put('/api/users/me')
@@ -195,6 +196,11 @@ describe('rutas de users: la password se guarda hasheada', () => {
     const persisted = await findPersistedUser(user.id!);
     expect(persisted.password).not.toBe(newPassword);
     expect(await bcrypt.compare(newPassword, persisted.password)).toBe(true);
+
+    const refreshRes = await request(app)
+      .post('/api/auth/refresh')
+      .send({ refreshToken: priorRefreshToken });
+    expect(refreshRes.status).toBe(403);
   });
 
   it('POST /api/users con password de 7 caracteres responde 400', async () => {

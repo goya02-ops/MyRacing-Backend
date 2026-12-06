@@ -32,7 +32,10 @@ export const AuthService = {
   async register(input: RegisterInput): Promise<AuthResult> {
     const { userName, realName, email, password } = input;
 
-    const validationError = validateRequired({ userName, email, password }, ['userName', 'email', 'password']);
+    const validationError = validateRequired(
+      { userName, realName, email, password },
+      ['userName', 'realName', 'email', 'password'],
+    );
     if (validationError) {
       return { success: false, message: validationError };
     }

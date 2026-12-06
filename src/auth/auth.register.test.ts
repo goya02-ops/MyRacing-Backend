@@ -53,4 +53,14 @@ describe('POST /api/auth/register: tipo de usuario', () => {
     const persisted = await findPersistedUser(payload.email);
     expect(persisted.type).toBe(UserType.COMMON);
   });
+
+  it('sin realName responde 400 en vez de 500', async () => {
+    const { realName: _omitted, ...payload } = uniqueRegisterPayload();
+    void _omitted;
+
+    const res = await request(app).post('/api/auth/register').send(payload);
+
+    expect(res.status).toBe(400);
+    expect(res.body.success).toBe(false);
+  });
 });
