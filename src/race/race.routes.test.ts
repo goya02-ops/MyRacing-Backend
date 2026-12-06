@@ -14,6 +14,8 @@ import {
   seedRace,
   seedUser,
   type CatalogIds,
+  MALFORMED_IDS,
+  expectBadRequest,
 } from '../test/fixtures.js';
 
 // La ruta by-combination es publica (la usa la home sin login): no puede
@@ -152,22 +154,6 @@ describe('race.routes: GET publico de carreras por combinacion', () => {
   });
 });
 
-// Un ID malformado que empieza con un ID real (ej. "12abc") no debe truncarse
-// a ese registro: tiene que cortar con 400 antes de tocar la base.
-interface MalformedIdCase {
-  label: string;
-  build: (realId: number) => string;
-}
-
-const MALFORMED_IDS: MalformedIdCase[] = [
-  { label: 'decimal sobre un id real', build: (id) => `${id}.5` },
-  { label: 'sufijo de letras sobre un id real', build: (id) => `${id}abc` },
-  { label: 'solo letras', build: () => 'abc' },
-  { label: 'cero', build: () => '0' },
-  { label: 'negativo', build: () => '-1' },
-  { label: 'fuera del rango de enteros seguros', build: () => '99999999999999999999' },
-];
-
 describe('race.routes: IDs malformados responden 400', () => {
   let catalog: CatalogIds;
   let combinationId: number;
@@ -178,11 +164,6 @@ describe('race.routes: IDs malformados responden 400', () => {
 
   function auth(req: request.Test): request.Test {
     return req.set('Authorization', `Bearer ${adminToken()}`);
-  }
-
-  function expectBadRequest(res: request.Response): void {
-    expect(res.status).toBe(400);
-    expect(res.body.message).toBeTypeOf('string');
   }
 
   // Cada caso arranca con su propia carrera: si el DELETE trunca el ID, borra
@@ -207,22 +188,22 @@ describe('race.routes: IDs malformados responden 400', () => {
     await cleanupCatalog(catalog);
   });
 
-  it.each(MALFORMED_IDS)('GET /api/races/:id con $label → 400', async ({ build }) => {
-    const res = await auth(request(app).get(`/api/races/${build(raceId)}`));
-    expectBadRequest(res);
-  });
+  // GET, PUT y DELETE por ID comparten el contrato: 400 antes de tocar la base.
+  const BY_ID_REQUESTS = [
+    { method: 'GET', targetId: async () => raceId, send: (path: string) => request(app).get(path) },
+    {
+      method: 'PUT',
+      targetId: async () => raceId,
+      send: (path: string) => request(app).put(path).send({ description: 'no deberia actualizarse' }),
+    },
+    { method: 'DELETE', targetId: seedOwnRace, send: (path: string) => request(app).delete(path) },
+  ];
 
-  it.each(MALFORMED_IDS)('PUT /api/races/:id con $label → 400', async ({ build }) => {
-    const res = await auth(
-      request(app).put(`/api/races/${build(raceId)}`),
-    ).send({ description: 'no deberia actualizarse' });
-    expectBadRequest(res);
-  });
-
-  it.each(MALFORMED_IDS)('DELETE /api/races/:id con $label → 400', async ({ build }) => {
-    const ownRaceId = await seedOwnRace();
-    const res = await auth(request(app).delete(`/api/races/${build(ownRaceId)}`));
-    expectBadRequest(res);
+  describe.each(BY_ID_REQUESTS)('$method /api/races/:id', ({ targetId, send }) => {
+    it.each(MALFORMED_IDS)('con $label → 400', async ({ build }) => {
+      const res = await auth(send(`/api/races/${build(await targetId())}`));
+      expectBadRequest(res);
+    });
   });
 
   it.each(MALFORMED_IDS)(
