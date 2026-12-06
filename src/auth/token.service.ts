@@ -1,5 +1,5 @@
 import jwt from 'jsonwebtoken';
-import { randomBytes } from 'crypto';
+import { createHash, randomBytes, randomUUID } from 'crypto';
 import {
   JWT_SECRET,
   JWT_EXPIRES_IN,
@@ -22,19 +22,12 @@ export interface TokenPayload {
   [TOKEN_PAYLOAD_KEYS.TOKEN_TYPE]: TokenType;
 }
 
-interface RefreshTokenEntry {
-  userId: number;
-  expiresAt: Date;
-}
-
 interface ResetToken {
   token: string;
   userId: number;
   expiresAt: Date;
 }
 
-// token → { userId, expiresAt }, para poder revocar sesiones y purgar vencidos.
-const refreshTokenStore = new Map<string, RefreshTokenEntry>();
 const resetTokens = new Map<string, ResetToken>();
 
 function buildPayload(user: User, tokenType: TokenType): TokenPayload {
@@ -71,21 +64,11 @@ function verifyJwt(
   }
 }
 
-function pruneExpiredEntries<T extends { expiresAt: Date }>(
-  store: Map<string, T>,
-  now: Date,
-): number {
-  let cleaned = 0;
-  for (const [token, entry] of store.entries()) {
-    if (entry.expiresAt < now) {
-      store.delete(token);
-      cleaned++;
-    }
-  }
-  return cleaned;
-}
-
 export const TokenService = {
+  hashToken(token: string): string {
+    return createHash('sha256').update(token).digest('hex');
+  },
+
   generateAccessToken(user: User): string {
     return jwt.sign(buildPayload(user, TOKEN_TYPES.ACCESS), JWT_SECRET, {
       algorithm: AUTH_CONFIG.JWT_ALGORITHM,
@@ -94,16 +77,15 @@ export const TokenService = {
   },
 
   generateRefreshToken(user: User): string {
-    const token = jwt.sign(
+    return jwt.sign(
       buildPayload(user, TOKEN_TYPES.REFRESH),
       JWT_REFRESH_SECRET,
       {
         algorithm: AUTH_CONFIG.JWT_ALGORITHM,
         expiresIn: JWT_REFRESH_EXPIRES_IN,
+        jwtid: randomUUID(),
       },
     );
-    this.addRefreshToken(token, user.id as number);
-    return token;
   },
 
   verifyAccessToken(token: string): TokenPayload | null {
@@ -112,39 +94,6 @@ export const TokenService = {
 
   verifyRefreshToken(token: string): TokenPayload | null {
     return verifyJwt(token, JWT_REFRESH_SECRET, TOKEN_TYPES.REFRESH);
-  },
-
-  addRefreshToken(
-    token: string,
-    userId: number,
-    expiresAt: Date = new Date(Date.now() + AUTH_CONFIG.REFRESH_TOKEN_EXPIRY_MS),
-  ): void {
-    pruneExpiredEntries(refreshTokenStore, new Date());
-    refreshTokenStore.set(token, { userId, expiresAt });
-  },
-
-  removeRefreshToken(token: string): void {
-    refreshTokenStore.delete(token);
-  },
-
-  hasRefreshToken(token: string): boolean {
-    const entry = refreshTokenStore.get(token);
-    if (!entry) {
-      return false;
-    }
-    if (entry.expiresAt < new Date()) {
-      refreshTokenStore.delete(token);
-      return false;
-    }
-    return true;
-  },
-
-  revokeRefreshTokensByUserId(userId: number): void {
-    for (const [token, entry] of refreshTokenStore.entries()) {
-      if (entry.userId === userId) {
-        refreshTokenStore.delete(token);
-      }
-    }
   },
 
   createResetToken(userId: number): string {
@@ -184,22 +133,23 @@ export const TokenService = {
 
   cleanupExpiredTokens(): void {
     const now = new Date();
-    const cleanedReset = pruneExpiredEntries(resetTokens, now);
-    const cleanedRefresh = pruneExpiredEntries(refreshTokenStore, now);
+    let cleanedReset = 0;
 
-    if (cleanedReset > 0 || cleanedRefresh > 0) {
-      logger.info('Expired tokens cleaned', {
+    for (const [token, entry] of resetTokens.entries()) {
+      if (entry.expiresAt < now) {
+        resetTokens.delete(token);
+        cleanedReset++;
+      }
+    }
+
+    if (cleanedReset > 0) {
+      logger.info('Expired reset tokens cleaned', {
         resetCount: cleanedReset,
-        refreshCount: cleanedRefresh,
       });
     }
   },
 
   getResetTokensCount(): number {
     return resetTokens.size;
-  },
-
-  getRefreshTokensCount(): number {
-    return refreshTokenStore.size;
   },
 };

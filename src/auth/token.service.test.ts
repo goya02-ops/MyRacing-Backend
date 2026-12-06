@@ -30,8 +30,9 @@ describe('TokenService JWT hardening', () => {
     });
   });
 
-  it('verifica un refresh token válido con tokenType=refresh', () => {
+  it('verifica un refresh token válido con tokenType=refresh y genera tokens únicos', () => {
     const token = TokenService.generateRefreshToken(mockUser);
+    const second = TokenService.generateRefreshToken(mockUser);
     const decoded = TokenService.verifyRefreshToken(token);
 
     expect(decoded).toMatchObject({
@@ -40,9 +41,9 @@ describe('TokenService JWT hardening', () => {
       type: UserType.COMMON,
       tokenType: TOKEN_TYPES.REFRESH,
     });
-    expect(TokenService.hasRefreshToken(token)).toBe(true);
-
-    TokenService.removeRefreshToken(token);
+    expect(token).not.toBe(second);
+    expect(TokenService.hashToken(token)).toHaveLength(64);
+    expect(TokenService.hashToken(token)).not.toBe(token);
   });
 
   it('rechaza un refresh token en verifyAccessToken y viceversa', () => {
@@ -51,8 +52,6 @@ describe('TokenService JWT hardening', () => {
 
     expect(TokenService.verifyAccessToken(refreshToken)).toBeNull();
     expect(TokenService.verifyRefreshToken(accessToken)).toBeNull();
-
-    TokenService.removeRefreshToken(refreshToken);
   });
 
   it('rechaza tokens firmados con el secreto correcto pero sin tokenType o con tokenType inválido', () => {
@@ -111,18 +110,6 @@ describe('TokenService JWT hardening', () => {
 
     expect(TokenService.verifyAccessToken(wrongSecret)).toBeNull();
     expect(TokenService.verifyAccessToken(hs512Token)).toBeNull();
-  });
-
-  it('rechaza y purga refresh tokens expirados en el store', () => {
-    const expiredToken = 'expired-refresh-token-test';
-    const pastDate = new Date(Date.now() - 1000);
-
-    TokenService.addRefreshToken(expiredToken, 99, pastDate);
-    expect(TokenService.hasRefreshToken(expiredToken)).toBe(false);
-
-    TokenService.addRefreshToken(expiredToken, 99, pastDate);
-    TokenService.cleanupExpiredTokens();
-    expect(TokenService.hasRefreshToken(expiredToken)).toBe(false);
   });
 
   it('invalida el reset token anterior cuando se genera uno nuevo para el mismo usuario', () => {
@@ -186,8 +173,6 @@ describe('authenticateToken middleware', () => {
 
     expect(next).not.toHaveBeenCalled();
     expect(res.status).toHaveBeenCalledWith(401);
-
-    TokenService.removeRefreshToken(refreshToken);
   });
 
   it('requireAdmin rechaza con 403 cuando el usuario autenticado no es admin', () => {
