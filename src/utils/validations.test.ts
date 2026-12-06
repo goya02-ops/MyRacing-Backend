@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { validateIdParam } from './validations.js';
 
-// BE-54: parseInt truncaba "3.5" y "123abc", dejando pasar IDs malformados.
-describe('validateIdParam (BE-54)', () => {
+// parseInt truncaba "3.5" y "123abc", dejando pasar IDs malformados.
+describe('validateIdParam', () => {
   it.each(['1', '42', '999'])('acepta el entero positivo "%s"', (id) => {
     expect(validateIdParam(id)).toBe(true);
   });
@@ -24,6 +24,16 @@ describe('validateIdParam (BE-54)', () => {
       expect(validateIdParam(id)).toBe(false);
     },
   );
+
+  // Fuera de Number.MAX_SAFE_INTEGER el entero pierde precision y podria
+  // apuntar a otro registro.
+  it('rechaza la cadena "99999999999999999999" (no es entero seguro)', () => {
+    expect(validateIdParam('99999999999999999999')).toBe(false);
+  });
+
+  it('rechaza el número 2**53 (no es entero seguro)', () => {
+    expect(validateIdParam(2 ** 53)).toBe(false);
+  });
 
   it.each([null, undefined, true, {}, []])(
     'rechaza el valor no numérico %s',

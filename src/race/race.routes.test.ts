@@ -7,6 +7,7 @@ import { Race } from './race.entity.js';
 import { RaceUser } from '../race-user/race-user.entity.js';
 import { User } from '../user/user.entity.js';
 import {
+  adminToken,
   seedCatalog,
   cleanupCatalog,
   seedCombination,
@@ -148,5 +149,108 @@ describe('race.routes: GET publico de carreras por combinacion', () => {
     expect(status).toBe(200);
     expect(body.data.limitPrev).toBe(5);
     expect(body.data.limitNext).toBe(5);
+  });
+});
+
+// Un ID malformado que empieza con un ID real (ej. "12abc") no debe truncarse
+// a ese registro: tiene que cortar con 400 antes de tocar la base.
+interface MalformedIdCase {
+  label: string;
+  build: (realId: number) => string;
+}
+
+const MALFORMED_IDS: MalformedIdCase[] = [
+  { label: 'decimal sobre un id real', build: (id) => `${id}.5` },
+  { label: 'sufijo de letras sobre un id real', build: (id) => `${id}abc` },
+  { label: 'solo letras', build: () => 'abc' },
+  { label: 'cero', build: () => '0' },
+  { label: 'negativo', build: () => '-1' },
+  { label: 'fuera del rango de enteros seguros', build: () => '99999999999999999999' },
+];
+
+describe('race.routes: IDs malformados responden 400', () => {
+  let catalog: CatalogIds;
+  let combinationId: number;
+  let raceId: number;
+
+  const RACE_AT = new Date('2026-01-01T02:00:00.000Z');
+  const DEADLINE = new Date('2026-01-01T01:45:00.000Z');
+
+  function auth(req: request.Test): request.Test {
+    return req.set('Authorization', `Bearer ${adminToken()}`);
+  }
+
+  function expectBadRequest(res: request.Response): void {
+    expect(res.status).toBe(400);
+    expect(res.body.message).toBeTypeOf('string');
+  }
+
+  // Cada caso arranca con su propia carrera: si el DELETE trunca el ID, borra
+  // el registro real y el resto de los casos no puede depender de el.
+  async function seedOwnRace(): Promise<number> {
+    const race = await seedRace(combinationId, RACE_AT, DEADLINE);
+    return race.id!;
+  }
+
+  beforeAll(async () => {
+    catalog = await seedCatalog('raceids');
+    const combination = await seedCombination(catalog);
+    combinationId = combination.id!;
+    raceId = await seedOwnRace();
+  });
+
+  afterAll(async () => {
+    const em = orm.em.fork();
+    // Tambien barre las carreras que un POST mal validado haya creado.
+    await em.nativeDelete(Race, { combination: combinationId });
+    await em.nativeDelete(Combination, { id: combinationId });
+    await cleanupCatalog(catalog);
+  });
+
+  it.each(MALFORMED_IDS)('GET /api/races/:id con $label → 400', async ({ build }) => {
+    const res = await auth(request(app).get(`/api/races/${build(raceId)}`));
+    expectBadRequest(res);
+  });
+
+  it.each(MALFORMED_IDS)('PUT /api/races/:id con $label → 400', async ({ build }) => {
+    const res = await auth(
+      request(app).put(`/api/races/${build(raceId)}`),
+    ).send({ description: 'no deberia actualizarse' });
+    expectBadRequest(res);
+  });
+
+  it.each(MALFORMED_IDS)('DELETE /api/races/:id con $label → 400', async ({ build }) => {
+    const ownRaceId = await seedOwnRace();
+    const res = await auth(request(app).delete(`/api/races/${build(ownRaceId)}`));
+    expectBadRequest(res);
+  });
+
+  it.each(MALFORMED_IDS)(
+    'GET /api/races/by-combination/:combination con $label → 400',
+    async ({ build }) => {
+      const res = await request(app).get(
+        `/api/races/by-combination/${build(combinationId)}`,
+      );
+      expectBadRequest(res);
+    },
+  );
+
+  it.each([
+    { label: 'decimal', build: (id: number) => `${id}.5` },
+    { label: 'sufijo de letras', build: (id: number) => `${id}abc` },
+  ])('POST /api/races con combination $label en el body → 400', async ({ build }) => {
+    const res = await auth(request(app).post('/api/races')).send({
+      raceDateTime: RACE_AT.toISOString(),
+      registrationDeadline: DEADLINE.toISOString(),
+      combination: build(combinationId),
+    });
+    expectBadRequest(res);
+  });
+
+  it('PUT /api/races/:id con combination con sufijo de letras en el body → 400', async () => {
+    const res = await auth(request(app).put(`/api/races/${raceId}`)).send({
+      combination: `${combinationId}abc`,
+    });
+    expectBadRequest(res);
   });
 });
