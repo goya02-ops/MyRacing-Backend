@@ -7,7 +7,7 @@ import { ValidationError } from '../shared/validation-error.js';
 import { clampLimit } from '../shared/pagination.js';
 import { Race } from './race.entity.js';
 import { validateCombinationAndDates } from './race.logic.js';
-import { validateIdParam, validateRequired } from '../utils/validations.js';
+import { parseIdParam, validateIdParam, validateRequired } from '../utils/validations.js';
 
 export interface RaceInput {
   raceDateTime: string | Date;
@@ -92,7 +92,10 @@ export const RaceService = {
       throw new ValidationError(validationError);
     }
 
-    const idCombination = Number.parseInt(String(data.combination));
+    const idCombination = parseIdParam(data.combination);
+    if (idCombination === null) {
+      throw new ValidationError('ID de combinación inválido');
+    }
     const combinationError = await validateCombinationAndDates(
       data as unknown as Pick<Race, 'raceDateTime' | 'registrationDeadline'>,
       idCombination,
@@ -121,12 +124,16 @@ export const RaceService = {
     const em = orm.em;
     const race = await em.findOneOrFail(Race, { id });
 
-    // BE-17: validar SIEMPRE la entidad fusionada (patch sobre la existente),
-    // no solo cuando el body trae ambas fechas. La combinacion sale del body o,
-    // si no viene, de la entidad.
-    const combinationId = data.combination
-      ? Number.parseInt(String(data.combination))
-      : race.combination?.id;
+    // Validar SIEMPRE la entidad fusionada (patch sobre la existente), no solo
+    // cuando el body trae ambas fechas. La combinacion sale del body o, si no
+    // viene, de la entidad.
+    const combinationId =
+      data.combination === undefined
+        ? race.combination?.id
+        : parseIdParam(data.combination);
+    if (combinationId === null) {
+      throw new ValidationError('ID de combinación inválido');
+    }
 
     const combinationError = await validateCombinationAndDates(
       {
