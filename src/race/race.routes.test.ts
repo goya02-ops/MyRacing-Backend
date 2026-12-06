@@ -7,12 +7,15 @@ import { Race } from './race.entity.js';
 import { RaceUser } from '../race-user/race-user.entity.js';
 import { User } from '../user/user.entity.js';
 import {
+  adminToken,
   seedCatalog,
   cleanupCatalog,
   seedCombination,
   seedRace,
   seedUser,
   type CatalogIds,
+  MALFORMED_IDS,
+  expectBadRequest,
 } from '../test/fixtures.js';
 
 // La ruta by-combination es publica (la usa la home sin login): no puede
@@ -148,5 +151,87 @@ describe('race.routes: GET publico de carreras por combinacion', () => {
     expect(status).toBe(200);
     expect(body.data.limitPrev).toBe(5);
     expect(body.data.limitNext).toBe(5);
+  });
+});
+
+describe('race.routes: IDs malformados responden 400', () => {
+  let catalog: CatalogIds;
+  let combinationId: number;
+  let raceId: number;
+
+  const RACE_AT = new Date('2026-01-01T02:00:00.000Z');
+  const DEADLINE = new Date('2026-01-01T01:45:00.000Z');
+
+  function auth(req: request.Test): request.Test {
+    return req.set('Authorization', `Bearer ${adminToken()}`);
+  }
+
+  // Cada caso arranca con su propia carrera: si el DELETE trunca el ID, borra
+  // el registro real y el resto de los casos no puede depender de el.
+  async function seedOwnRace(): Promise<number> {
+    const race = await seedRace(combinationId, RACE_AT, DEADLINE);
+    return race.id!;
+  }
+
+  beforeAll(async () => {
+    catalog = await seedCatalog('raceids');
+    const combination = await seedCombination(catalog);
+    combinationId = combination.id!;
+    raceId = await seedOwnRace();
+  });
+
+  afterAll(async () => {
+    const em = orm.em.fork();
+    // Tambien barre las carreras que un POST mal validado haya creado.
+    await em.nativeDelete(Race, { combination: combinationId });
+    await em.nativeDelete(Combination, { id: combinationId });
+    await cleanupCatalog(catalog);
+  });
+
+  // GET, PUT y DELETE por ID comparten el contrato: 400 antes de tocar la base.
+  const BY_ID_REQUESTS = [
+    { method: 'GET', targetId: async () => raceId, send: (path: string) => request(app).get(path) },
+    {
+      method: 'PUT',
+      targetId: async () => raceId,
+      send: (path: string) => request(app).put(path).send({ description: 'no deberia actualizarse' }),
+    },
+    { method: 'DELETE', targetId: seedOwnRace, send: (path: string) => request(app).delete(path) },
+  ];
+
+  describe.each(BY_ID_REQUESTS)('$method /api/races/:id', ({ targetId, send }) => {
+    it.each(MALFORMED_IDS)('con $label → 400', async ({ build }) => {
+      const res = await auth(send(`/api/races/${build(await targetId())}`));
+      expectBadRequest(res);
+    });
+  });
+
+  it.each(MALFORMED_IDS)(
+    'GET /api/races/by-combination/:combination con $label → 400',
+    async ({ build }) => {
+      const res = await request(app).get(
+        `/api/races/by-combination/${build(combinationId)}`,
+      );
+      expectBadRequest(res);
+    },
+  );
+
+  it.each([
+    { label: 'decimal', build: (id: number) => `${id}.5` },
+    { label: 'sufijo de letras', build: (id: number) => `${id}abc` },
+  ])('POST /api/races con combination $label en el body → 400', async ({ build }) => {
+    const res = await auth(request(app).post('/api/races')).send({
+      raceDateTime: RACE_AT.toISOString(),
+      registrationDeadline: DEADLINE.toISOString(),
+      combination: build(combinationId),
+    });
+    expectBadRequest(res);
+  });
+
+  it('PUT /api/races/:id con combination con sufijo de letras en el body → 400', async () => {
+    const res = await auth(request(app).put(`/api/races/${raceId}`)).send({
+      combination: `${combinationId}abc`,
+    });
+    expectBadRequest(res);
   });
 });

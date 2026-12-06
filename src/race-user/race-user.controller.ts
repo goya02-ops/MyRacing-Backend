@@ -12,6 +12,7 @@ import {
 } from './race-user.service.js';
 import { sanitizeRaceUserInput, parseSanitizedInput } from './race-user.utils.js';
 import { parsePagination } from '../shared/pagination.js';
+import { parseIdParam } from '../utils/validations.js';
 
 export async function getAll(req: Request, res: Response): Promise<void> {
   try {
@@ -31,7 +32,11 @@ export async function getAll(req: Request, res: Response): Promise<void> {
 
 export async function getOne(req: Request, res: Response): Promise<void> {
   try {
-    const id = Number.parseInt(req.params.id as string);
+    const id = parseIdParam(req.params.id);
+    if (id === null) {
+      res.status(400).json({ message: 'ID inválido' });
+      return;
+    }
     const data = await getOneRaceUser(id);
     
     if (!data) {
@@ -69,7 +74,11 @@ export async function add(req: Request, res: Response): Promise<void> {
 
 export async function update(req: Request, res: Response): Promise<void> {
   try {
-    const id = Number.parseInt(req.params.id as string);
+    const id = parseIdParam(req.params.id);
+    if (id === null) {
+      res.status(400).json({ message: 'ID inválido' });
+      return;
+    }
     const input = sanitizeRaceUserInput(req);
     
     const result = await updateRaceUser(id, input);
@@ -87,7 +96,11 @@ export async function update(req: Request, res: Response): Promise<void> {
 
 export async function remove(req: AuthenticatedRequest, res: Response): Promise<void> {
   try {
-    const id = Number.parseInt(req.params.id as string);
+    const id = parseIdParam(req.params.id);
+    if (id === null) {
+      res.status(400).json({ message: 'ID inválido' });
+      return;
+    }
     const userPayload = req.user;
     const isAdmin = userPayload?.type === 'admin';
 
@@ -115,7 +128,11 @@ export async function remove(req: AuthenticatedRequest, res: Response): Promise<
 
 export async function getByUser(req: Request, res: Response): Promise<void> {
   try {
-    const userId = Number(req.query.userId);
+    const userId = parseIdParam(req.query.userId);
+    if (userId === null) {
+      res.status(400).json({ message: 'ID inválido' });
+      return;
+    }
     const data = await getRaceUsersByUser(userId);
     res.status(200).json({ message: 'Race users found', data });
   } catch (error) {
@@ -141,7 +158,11 @@ export async function getMyRaces(req: AuthenticatedRequest, res: Response): Prom
 
 export async function removeSelf(req: AuthenticatedRequest, res: Response): Promise<void> {
   try {
-    const raceId = Number.parseInt(req.params.raceId as string);
+    const raceId = parseIdParam(req.params.raceId);
+    if (raceId === null) {
+      res.status(400).json({ message: 'ID inválido' });
+      return;
+    }
     const userId = req.user?.id;
 
     if (userId === undefined) {

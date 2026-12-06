@@ -1,3 +1,5 @@
+import { expect } from 'vitest';
+import type { Response } from 'supertest';
 import { orm } from '../shared/orm.js';
 import { TokenService } from '../auth/token.service.js';
 import { Simulator } from '../simulator/simulator.entity.js';
@@ -146,4 +148,25 @@ export async function seedRace(
   });
   await em.persistAndFlush(race);
   return race;
+}
+
+// Un ID malformado que empieza con un ID real (ej. "12abc") no debe truncarse
+// a ese registro: tiene que cortar con 400 antes de tocar la base.
+export interface MalformedIdCase {
+  label: string;
+  build: (realId: number) => string;
+}
+
+export const MALFORMED_IDS: MalformedIdCase[] = [
+  { label: 'decimal sobre un id real', build: (id) => `${id}.5` },
+  { label: 'sufijo de letras sobre un id real', build: (id) => `${id}abc` },
+  { label: 'solo letras', build: () => 'abc' },
+  { label: 'cero', build: () => '0' },
+  { label: 'negativo', build: () => '-1' },
+  { label: 'fuera del rango de enteros seguros', build: () => '99999999999999999999' },
+];
+
+export function expectBadRequest(res: Response): void {
+  expect(res.status).toBe(400);
+  expect(res.body.message).toBeTypeOf('string');
 }

@@ -12,12 +12,16 @@ export function validateRequired(body: Record<string, unknown>, fields: string[]
   return null;
 }
 
+// Solo enteros positivos seguros: "3.5" o "12abc" no se truncan a otro ID, y
+// fuera de Number.MAX_SAFE_INTEGER el número pierde precisión.
 export function validateIdParam(id: unknown): boolean {
-  if (typeof id !== 'string' && typeof id !== 'number') {
-    return false;
-  }
-  const parsed = Number.parseInt(String(id));
-  return !isNaN(parsed) && parsed > 0;
+  const value = typeof id === 'string' && /^\d+$/.test(id) ? Number(id) : id;
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+}
+
+// Convierte el ID crudo (param, query o body) o devuelve null si es inválido.
+export function parseIdParam(id: unknown): number | null {
+  return validateIdParam(id) ? Number(id) : null;
 }
 
 export function validateIsString(value: unknown, fieldName: string): string | null {
