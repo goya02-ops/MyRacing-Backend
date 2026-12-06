@@ -2,14 +2,13 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import jwt from 'jsonwebtoken';
 import request from 'supertest';
 import { NotFoundError } from '@mikro-orm/mysql';
 import type { Response } from 'express';
 import { app } from './app.js';
-import { JWT_SECRET } from './shared/config.js';
 import { logger } from './shared/logger.js';
 import { handleControllerError } from './shared/error.util.js';
+import { adminToken } from './test/fixtures.js';
 
 // BE-12: caracterización del manejo centralizado de errores. En ROJO contra
 // el código actual (7 controllers devuelven `error.message` crudo, el 404 de
@@ -17,11 +16,6 @@ import { handleControllerError } from './shared/error.util.js';
 // `NotFoundError` se importa desde `@mikro-orm/mysql` (re-exporta
 // `@mikro-orm/core`): es la MISMA clase que lanza `findOneOrFail` y la única
 // resoluble en el node_modules aislado de pnpm.
-function adminToken(): string {
-  // `authenticateToken` solo verifica la firma (no consulta la DB) y
-  // `requireAdmin` exige `type` admin. Los IDs consultados no existen.
-  return jwt.sign({ id: 1, userName: 'test-admin', type: 'admin' }, JWT_SECRET);
-}
 
 // Res mínimo con status()/json() encadenables para testear el helper sin HTTP.
 type MockResponse = {
