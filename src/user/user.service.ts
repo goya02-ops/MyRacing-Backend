@@ -10,7 +10,7 @@ import {
   AUTH_CONFIG,
   PASSWORD_TOO_SHORT_MESSAGE,
 } from '../auth/auth.constants.js';
-import { TokenService } from '../auth/token.service.js';
+import { RefreshTokenStore } from '../auth/refresh-token.store.js';
 
 export interface UserInput {
   userName: string;
@@ -117,7 +117,7 @@ export const UserService = {
     em.assign(user, await withHashedPassword(data));
     await em.flush();
     if (data.password !== undefined && user.id !== undefined) {
-      TokenService.revokeRefreshTokensByUserId(user.id);
+      await RefreshTokenStore.revokeByUserId(user.id);
     }
     return user;
   },
@@ -140,7 +140,7 @@ export const UserService = {
     em.assign(user, sanitizedInput);
     await em.flush();
     if (data.password !== undefined && user.id !== undefined) {
-      TokenService.revokeRefreshTokensByUserId(user.id);
+      await RefreshTokenStore.revokeByUserId(user.id);
     }
     return user;
   },
