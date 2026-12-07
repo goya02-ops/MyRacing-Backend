@@ -4,9 +4,14 @@ import { app } from '../app.js';
 import { orm } from '../shared/orm.js';
 import { Combination } from '../combination/combination.entity.js';
 import { Race } from '../race/race.entity.js';
+import { Simulator } from '../simulator/simulator.entity.js';
+import { Category } from '../category/category.entity.js';
+import { Circuit } from '../circuit/circuit.entity.js';
 import { RaceUser } from './race-user.entity.js';
 import { User, UserType } from '../user/user.entity.js';
 import { TokenService } from '../auth/token.service.js';
+import { MAX_LIMIT } from '../shared/pagination.js';
+import type { RaceCombinationSummary } from './race-user.types.js';
 import {
   adminToken,
   seedCatalog,
@@ -14,10 +19,19 @@ import {
   seedCombination,
   seedRace,
   seedUser,
+  seedRaceUser,
   type CatalogIds,
   MALFORMED_IDS,
   expectBadRequest,
 } from '../test/fixtures.js';
+
+function tokenFor(owner: User): string {
+  return TokenService.generateAccessToken({
+    id: owner.id,
+    userName: owner.userName,
+    type: UserType.COMMON,
+  } as User);
+}
 
 // El POST respondia 201 con `data: undefined`. Debe devolver el recurso creado
 // (id, user.id y race.id).
@@ -80,25 +94,10 @@ describe('race-user.routes: IDs malformados responden 400', () => {
   let user: User;
   let raceUserId: number;
 
-  function tokenFor(owner: User): string {
-    return TokenService.generateAccessToken({
-      id: owner.id,
-      userName: owner.userName,
-      type: UserType.COMMON,
-    } as User);
-  }
-
   // Cada DELETE arranca con su propia inscripcion: si el ID se trunca, borra
   // el registro real y el resto de los casos no puede depender de el.
-  async function registerUser(): Promise<number> {
-    const em = orm.em.fork();
-    const raceUser = em.create(RaceUser, {
-      registrationDateTime: new Date(),
-      race: em.getReference(Race, raceId),
-      user: em.getReference(User, user.id!),
-    });
-    await em.flush();
-    return raceUser.id!;
+  function registerUser(): Promise<number> {
+    return seedRaceUser(raceId, user.id!);
   }
 
   // La inscripcion es unica por (usuario, carrera): se recrea si un caso
@@ -168,5 +167,221 @@ describe('race-user.routes: IDs malformados responden 400', () => {
       .query({ userId: 'abc' })
       .set('Authorization', `Bearer ${adminToken()}`);
     expectBadRequest(res);
+  });
+});
+
+interface RaceUserBody {
+  id: number;
+  race: { id: number; combination: unknown };
+}
+
+// Otros archivos de test insertan y borran inscripciones en paralelo, asi que
+// la posicion de un id en el listado (ordenado por id ASC) se puede correr
+// entre el count y el GET. Se arranca medio limite antes de la posicion
+// estimada y se avanza con paginas solapadas hasta encontrar todos los ids.
+async function listRaceUsersIncluding(ids: number[]): Promise<RaceUserBody[]> {
+  const margin = MAX_LIMIT / 2;
+  const before = await orm.em.fork().count(RaceUser, { id: { $lt: Math.min(...ids) } });
+  const found = new Map<number, RaceUserBody>();
+  let offset = Math.max(0, before - margin);
+
+  while (found.size < ids.length) {
+    const res = await request(app)
+      .get('/api/race-users')
+      .query({ limit: MAX_LIMIT, offset })
+      .set('Authorization', `Bearer ${adminToken()}`);
+    expect(res.status).toBe(200);
+    const page: RaceUserBody[] = res.body.data;
+    if (page.length === 0) {
+      break;
+    }
+    for (const raceUser of page.filter((row) => ids.includes(row.id))) {
+      found.set(raceUser.id, raceUser);
+    }
+    offset += margin;
+  }
+  return [...found.values()];
+}
+
+// seedCatalog solo devuelve ids: los nombres se leen de la base para
+// comparar contra los valores reales sembrados.
+async function readCombinationSummary(
+  catalog: CatalogIds,
+  combinationId: number,
+): Promise<RaceCombinationSummary> {
+  const em = orm.em.fork();
+  const [circuit, category, simulator] = await Promise.all([
+    em.findOneOrFail(Circuit, { id: catalog.circuitId }),
+    em.findOneOrFail(Category, { id: catalog.categoryId }),
+    em.findOneOrFail(Simulator, { id: catalog.simulatorId }),
+  ]);
+  return {
+    id: combinationId,
+    circuit: circuit.denomination,
+    category: category.denomination,
+    simulator: simulator.name,
+  };
+}
+
+// El front muestra circuito, categoria y simulador de cada inscripcion: la
+// combinacion debe llegar resuelta, no como un id suelto.
+describe('race-user.routes: la inscripcion devuelve la combinacion con circuito, categoria y simulador', () => {
+  let catalog: CatalogIds;
+  let combinationId: number;
+  let registeredRaceId: number;
+  let openRaceId: number;
+  let user: User;
+  let raceUserId: number;
+  let expectedCombination: RaceCombinationSummary;
+
+  function findSeeded(body: RaceUserBody[]): RaceUserBody | undefined {
+    return body.find((raceUser) => raceUser.id === raceUserId);
+  }
+
+  beforeAll(async () => {
+    catalog = await seedCatalog('rucombo');
+    const combination = await seedCombination(catalog);
+    combinationId = combination.id!;
+    const registeredRace = await seedRace(
+      combinationId,
+      new Date('2026-01-01T02:00:00.000Z'),
+      new Date('2026-01-01T01:45:00.000Z'),
+    );
+    registeredRaceId = registeredRace.id!;
+    // Carrera aparte para el POST: la inscripcion es unica por (usuario, carrera).
+    const openRace = await seedRace(
+      combinationId,
+      new Date('2026-01-01T03:00:00.000Z'),
+      new Date('2026-01-01T02:45:00.000Z'),
+    );
+    openRaceId = openRace.id!;
+    user = await seedUser('rucombo');
+
+    raceUserId = await seedRaceUser(registeredRaceId, user.id!);
+
+    expectedCombination = await readCombinationSummary(catalog, combinationId);
+  });
+
+  afterAll(async () => {
+    const em = orm.em.fork();
+    await em.nativeDelete(RaceUser, { user: user.id });
+    await em.nativeDelete(Race, { id: [registeredRaceId, openRaceId] });
+    await em.nativeDelete(Combination, { id: combinationId });
+    await em.nativeDelete(User, { id: user.id });
+    await cleanupCatalog(catalog);
+  });
+
+  it('GET /api/race-users incluye la combinacion completa en la pagina del registro', async () => {
+    const seeded = findSeeded(await listRaceUsersIncluding([raceUserId]));
+    expect(seeded?.race.combination).toEqual(expectedCombination);
+  });
+
+  it('GET /api/race-users/:id devuelve la combinacion completa', async () => {
+    const res = await request(app)
+      .get(`/api/race-users/${raceUserId}`)
+      .set('Authorization', `Bearer ${adminToken()}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.race.combination).toEqual(expectedCombination);
+  });
+
+  it('GET /api/race-users/by-user devuelve la combinacion completa', async () => {
+    const res = await request(app)
+      .get('/api/race-users/by-user')
+      .query({ userId: user.id })
+      .set('Authorization', `Bearer ${adminToken()}`);
+
+    expect(res.status).toBe(200);
+    const seeded = findSeeded(res.body.data);
+    expect(seeded?.race.combination).toEqual(expectedCombination);
+  });
+
+  it('GET /api/race-users/my-races devuelve la combinacion completa', async () => {
+    const res = await request(app)
+      .get('/api/race-users/my-races')
+      .set('Authorization', `Bearer ${tokenFor(user)}`);
+
+    expect(res.status).toBe(200);
+    const seeded = findSeeded(res.body.data);
+    expect(seeded?.race.combination).toEqual(expectedCombination);
+  });
+
+  it('POST /api/race-users responde la inscripcion creada con la combinacion completa', async () => {
+    const res = await request(app)
+      .post('/api/race-users')
+      .set('Authorization', `Bearer ${adminToken()}`)
+      .send({ userId: user.id, raceId: openRaceId });
+
+    expect(res.status).toBe(201);
+    expect(res.body.data.race.id).toBe(openRaceId);
+    expect(res.body.data.race.combination).toEqual(expectedCombination);
+  });
+});
+
+// Con varias inscripciones de combinaciones distintas, cada una debe traer
+// su propia combinacion: un solo catalogo no detecta datos cruzados.
+describe('race-user.routes: cada inscripcion devuelve su propia combinacion', () => {
+  const RACE_TIMES = [
+    { raceDateTime: '2026-01-01T02:00:00.000Z', deadline: '2026-01-01T01:45:00.000Z' },
+    { raceDateTime: '2026-01-01T03:00:00.000Z', deadline: '2026-01-01T02:45:00.000Z' },
+  ];
+  const catalogs: CatalogIds[] = [];
+  const combinationIds: number[] = [];
+  const raceIds: number[] = [];
+  const expectedByRaceUserId = new Map<number, RaceCombinationSummary>();
+  let user: User;
+
+  function combinationsOf(body: RaceUserBody[]): Map<number, unknown> {
+    const seeded = body.filter((raceUser) => expectedByRaceUserId.has(raceUser.id));
+    return new Map(seeded.map((raceUser) => [raceUser.id, raceUser.race.combination]));
+  }
+
+  beforeAll(async () => {
+    user = await seedUser('rucombos');
+    for (const [index, times] of RACE_TIMES.entries()) {
+      const catalog = await seedCatalog(`rucombos${index}`);
+      catalogs.push(catalog);
+      const combination = await seedCombination(catalog);
+      combinationIds.push(combination.id!);
+      const race = await seedRace(
+        combination.id!,
+        new Date(times.raceDateTime),
+        new Date(times.deadline),
+      );
+      raceIds.push(race.id!);
+
+      const raceUserId = await seedRaceUser(race.id!, user.id!);
+      expectedByRaceUserId.set(
+        raceUserId,
+        await readCombinationSummary(catalog, combination.id!),
+      );
+    }
+  });
+
+  afterAll(async () => {
+    const em = orm.em.fork();
+    await em.nativeDelete(RaceUser, { user: user.id });
+    await em.nativeDelete(Race, { id: raceIds });
+    await em.nativeDelete(Combination, { id: combinationIds });
+    await em.nativeDelete(User, { id: user.id });
+    for (const catalog of catalogs) {
+      await cleanupCatalog(catalog);
+    }
+  });
+
+  it('GET /api/race-users/by-user asocia cada inscripcion con su combinacion', async () => {
+    const res = await request(app)
+      .get('/api/race-users/by-user')
+      .query({ userId: user.id })
+      .set('Authorization', `Bearer ${adminToken()}`);
+
+    expect(res.status).toBe(200);
+    expect(combinationsOf(res.body.data)).toEqual(expectedByRaceUserId);
+  });
+
+  it('GET /api/race-users asocia cada inscripcion de la pagina con su combinacion', async () => {
+    const raceUsers = await listRaceUsersIncluding([...expectedByRaceUserId.keys()]);
+
+    expect(combinationsOf(raceUsers)).toEqual(expectedByRaceUserId);
   });
 });

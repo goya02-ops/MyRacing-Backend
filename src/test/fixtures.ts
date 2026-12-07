@@ -9,6 +9,7 @@ import { CategoryVersion } from '../category-version/category-version.entity.js'
 import { CircuitVersion } from '../circuit-version/circuit-version.entity.js';
 import { Combination } from '../combination/combination.entity.js';
 import { Race } from '../race/race.entity.js';
+import { RaceUser } from '../race-user/race-user.entity.js';
 import { User, UserType } from '../user/user.entity.js';
 
 // Helpers compartidos por los tests de integracion: evitan duplicar el armado
@@ -148,6 +149,18 @@ export async function seedRace(
   });
   await em.persistAndFlush(race);
   return race;
+}
+
+// Inscribe directo en la base, sin pasar por el POST ni sus validaciones.
+export async function seedRaceUser(raceId: number, userId: number): Promise<number> {
+  const em = orm.em.fork();
+  const raceUser = em.create(RaceUser, {
+    registrationDateTime: new Date(),
+    race: em.getReference(Race, raceId),
+    user: em.getReference(User, userId),
+  });
+  await em.flush();
+  return raceUser.id!;
 }
 
 // Un ID malformado que empieza con un ID real (ej. "12abc") no debe truncarse
