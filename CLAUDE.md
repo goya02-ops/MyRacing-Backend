@@ -71,6 +71,14 @@ Módulos: `auth`, `user`, `membership`, `simulator`, `category`,
 - Workflows de CI: secrets solo en `env:` del step, nunca expandidos en `run:`
   (Sonar S7636); nunca `npx`, usar `pnpm exec` (S6505/S8543).
 
+## Skills
+
+- Vendoreadas en `.agents/skills/` (las usa OpenCode). `.claude/skills` es un
+  symlink a esa carpeta para que Claude Code las liste e invoque (`/tdd`,
+  `/mysql`, ...) sin duplicarlas. Agregar skills siempre en `.agents/skills/`.
+- En Windows el symlink requiere `git config core.symlinks true` y modo
+  desarrollador; sin eso Claude no ve las skills (OpenCode no se afecta).
+
 ## MCPs
 
 - `opencode.json` (OpenCode) y `.mcp.json` (Claude Code) declaran los mismos
