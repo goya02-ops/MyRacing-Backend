@@ -186,6 +186,26 @@ interface RaceUserBody {
   race: { id: number; combination: unknown };
 }
 
+// seedCatalog solo devuelve ids: los nombres se leen de la base para
+// comparar contra los valores reales sembrados.
+async function readCombinationSummary(
+  catalog: CatalogIds,
+  combinationId: number,
+): Promise<CombinationSummary> {
+  const em = orm.em.fork();
+  const [circuit, category, simulator] = await Promise.all([
+    em.findOneOrFail(Circuit, { id: catalog.circuitId }),
+    em.findOneOrFail(Category, { id: catalog.categoryId }),
+    em.findOneOrFail(Simulator, { id: catalog.simulatorId }),
+  ]);
+  return {
+    id: combinationId,
+    circuit: circuit.denomination,
+    category: category.denomination,
+    simulator: simulator.name,
+  };
+}
+
 // El front muestra circuito, categoria y simulador de cada inscripcion: la
 // combinacion debe llegar resuelta, no como un id suelto.
 describe('race-user.routes: la inscripcion devuelve la combinacion con circuito, categoria y simulador', () => {
@@ -196,23 +216,6 @@ describe('race-user.routes: la inscripcion devuelve la combinacion con circuito,
   let user: User;
   let raceUserId: number;
   let expectedCombination: CombinationSummary;
-
-  // seedCatalog solo devuelve ids: los nombres se leen de la base para
-  // comparar contra los valores reales sembrados.
-  async function readCombinationSummary(): Promise<CombinationSummary> {
-    const em = orm.em.fork();
-    const [circuit, category, simulator] = await Promise.all([
-      em.findOneOrFail(Circuit, { id: catalog.circuitId }),
-      em.findOneOrFail(Category, { id: catalog.categoryId }),
-      em.findOneOrFail(Simulator, { id: catalog.simulatorId }),
-    ]);
-    return {
-      id: combinationId,
-      circuit: circuit.denomination,
-      category: category.denomination,
-      simulator: simulator.name,
-    };
-  }
 
   function findSeeded(body: RaceUserBody[]): RaceUserBody | undefined {
     return body.find((raceUser) => raceUser.id === raceUserId);
@@ -246,7 +249,7 @@ describe('race-user.routes: la inscripcion devuelve la combinacion con circuito,
     await em.flush();
     raceUserId = raceUser.id!;
 
-    expectedCombination = await readCombinationSummary();
+    expectedCombination = await readCombinationSummary(catalog, combinationId);
   });
 
   afterAll(async () => {
@@ -312,5 +315,92 @@ describe('race-user.routes: la inscripcion devuelve la combinacion con circuito,
     expect(res.status).toBe(201);
     expect(res.body.data.race.id).toBe(openRaceId);
     expect(res.body.data.race.combination).toEqual(expectedCombination);
+  });
+});
+
+// Con varias inscripciones de combinaciones distintas, cada una debe traer
+// su propia combinacion: un solo catalogo no detecta datos cruzados.
+describe('race-user.routes: cada inscripcion devuelve su propia combinacion', () => {
+  const RACE_TIMES = [
+    { raceDateTime: '2026-01-01T02:00:00.000Z', deadline: '2026-01-01T01:45:00.000Z' },
+    { raceDateTime: '2026-01-01T03:00:00.000Z', deadline: '2026-01-01T02:45:00.000Z' },
+  ];
+  const catalogs: CatalogIds[] = [];
+  const combinationIds: number[] = [];
+  const raceIds: number[] = [];
+  const expectedByRaceUserId = new Map<number, CombinationSummary>();
+  let user: User;
+
+  function combinationsOf(body: RaceUserBody[]): Map<number, unknown> {
+    const seeded = body.filter((raceUser) => expectedByRaceUserId.has(raceUser.id));
+    return new Map(seeded.map((raceUser) => [raceUser.id, raceUser.race.combination]));
+  }
+
+  beforeAll(async () => {
+    user = await seedUser('rucombos');
+    for (const [index, times] of RACE_TIMES.entries()) {
+      const catalog = await seedCatalog(`rucombos${index}`);
+      catalogs.push(catalog);
+      const combination = await seedCombination(catalog);
+      combinationIds.push(combination.id!);
+      const race = await seedRace(
+        combination.id!,
+        new Date(times.raceDateTime),
+        new Date(times.deadline),
+      );
+      raceIds.push(race.id!);
+
+      const em = orm.em.fork();
+      const raceUser = em.create(RaceUser, {
+        registrationDateTime: new Date(),
+        race: em.getReference(Race, race.id!),
+        user: em.getReference(User, user.id!),
+      });
+      await em.flush();
+      expectedByRaceUserId.set(
+        raceUser.id!,
+        await readCombinationSummary(catalog, combination.id!),
+      );
+    }
+  });
+
+  afterAll(async () => {
+    const em = orm.em.fork();
+    await em.nativeDelete(RaceUser, { user: user.id });
+    await em.nativeDelete(Race, { id: raceIds });
+    await em.nativeDelete(Combination, { id: combinationIds });
+    await em.nativeDelete(User, { id: user.id });
+    for (const catalog of catalogs) {
+      await cleanupCatalog(catalog);
+    }
+  });
+
+  it('GET /api/race-users/by-user asocia cada inscripcion con su combinacion', async () => {
+    const res = await request(app)
+      .get('/api/race-users/by-user')
+      .query({ userId: user.id })
+      .set('Authorization', `Bearer ${adminToken()}`);
+
+    expect(res.status).toBe(200);
+    expect(combinationsOf(res.body.data)).toEqual(expectedByRaceUserId);
+  });
+
+  it('GET /api/race-users asocia cada inscripcion de la pagina con su combinacion', async () => {
+    // Otros archivos de test pueden insertar inscripciones en paralelo: la
+    // pagina cubre todo el rango de ids sembrados, no solo dos filas.
+    const seededIds = [...expectedByRaceUserId.keys()];
+    const em = orm.em.fork();
+    const offset = await em.count(RaceUser, { id: { $lt: Math.min(...seededIds) } });
+    const limit = await em.count(RaceUser, {
+      id: { $gte: Math.min(...seededIds), $lte: Math.max(...seededIds) },
+    });
+
+    const res = await request(app)
+      .get('/api/race-users')
+      .query({ limit, offset })
+      .set('Authorization', `Bearer ${adminToken()}`);
+
+    expect(res.status).toBe(200);
+    expect(combinationsOf(res.body.data)).toEqual(expectedByRaceUserId);
   });
 });
