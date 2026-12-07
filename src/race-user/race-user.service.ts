@@ -2,13 +2,30 @@
  * Servicio de lógica de negocio para RaceUser.
  */
 
+import type { Loaded } from '@mikro-orm/mysql';
 import { orm } from '../shared/orm.js';
 import type { Pagination } from '../shared/pagination.js';
 import { RaceUser } from './race-user.entity.js';
 import { User } from '../user/user.entity.js';
 import { Race } from '../race/race.entity.js';
-import type { RaceUserAddRequest, RaceUserUpdateRequest, RaceUserResponse } from './race-user.types.js';
+import type {
+  RaceUserAddRequest,
+  RaceUserUpdateRequest,
+  RaceUserResponse,
+  RaceCombinationSummary,
+} from './race-user.types.js';
 import { logger } from '../shared/logger.js';
+
+// La respuesta incluye los nombres de circuito, categoría y simulador de la
+// combinación: se cargan en la misma consulta para no resolverlos uno por uno.
+const RACE_USER_POPULATE = [
+  'user',
+  'race.combination.circuitVersion.circuit',
+  'race.combination.circuitVersion.simulator',
+  'race.combination.categoryVersion.category',
+] as const;
+
+type PopulatedRaceUser = Loaded<RaceUser, (typeof RACE_USER_POPULATE)[number]>;
 
 export async function getAllRaceUsers(
   pagination: Pagination,
@@ -18,7 +35,7 @@ export async function getAllRaceUsers(
     RaceUser,
     {},
     {
-      populate: ['race', 'user'],
+      populate: RACE_USER_POPULATE,
       orderBy: { id: 'ASC' },
       limit: pagination.limit,
       offset: pagination.offset,
@@ -29,7 +46,7 @@ export async function getAllRaceUsers(
 
 export async function getOneRaceUser(id: number): Promise<RaceUserResponse | null> {
   const em = orm.em;
-  const raceUser = await em.findOne(RaceUser, { id }, { populate: ['race', 'user'] });
+  const raceUser = await em.findOne(RaceUser, { id }, { populate: RACE_USER_POPULATE });
   return raceUser ? mapToResponse(raceUser) : null;
 }
 
@@ -67,7 +84,8 @@ export async function addRaceUser(data: RaceUserAddRequest): Promise<{ success: 
   await em.flush();
   logger.info('Race user created', { raceUserId: raceUser.id, userId, raceId });
 
-  return { success: true, data: mapToResponse(raceUser) };
+  const populated = await em.populate(raceUser, RACE_USER_POPULATE);
+  return { success: true, data: mapToResponse(populated) };
 }
 
 export async function updateRaceUser(id: number, data: RaceUserUpdateRequest): Promise<{ success: boolean; error?: string }> {
@@ -106,11 +124,24 @@ export async function removeRaceUser(id: number, requestingUserId: number, isAdm
 
 export async function getRaceUsersByUser(userId: number): Promise<RaceUserResponse[]> {
   const em = orm.em;
-  const raceUsers = await em.find(RaceUser, { user: userId }, { populate: ['race', 'user'] });
+  const raceUsers = await em.find(RaceUser, { user: userId }, { populate: RACE_USER_POPULATE });
   return raceUsers.map(mapToResponse);
 }
 
-function mapToResponse(raceUser: RaceUser): RaceUserResponse {
+function mapCombination(
+  combination: PopulatedRaceUser['race']['combination'],
+): RaceCombinationSummary {
+  // El simulador se toma de la versión de circuito: el alta de combinaciones
+  // exige que coincida con el de la versión de categoría.
+  return {
+    id: combination.id!,
+    circuit: combination.circuitVersion.circuit.denomination,
+    category: combination.categoryVersion.category.denomination,
+    simulator: combination.circuitVersion.simulator.name,
+  };
+}
+
+function mapToResponse(raceUser: PopulatedRaceUser): RaceUserResponse {
   return {
     id: raceUser.id!,
     startPosition: raceUser.startPosition,
@@ -127,7 +158,7 @@ function mapToResponse(raceUser: RaceUser): RaceUserResponse {
       id: raceUser.race.id!,
       raceDateTime: raceUser.race.raceDateTime,
       registrationDeadline: raceUser.race.registrationDeadline,
-      combination: raceUser.race.combination.id as number,
+      combination: mapCombination(raceUser.race.combination),
     },
   };
 }

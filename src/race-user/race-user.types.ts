@@ -16,6 +16,13 @@ export interface RaceUserUpdateRequest {
   userId?: number;
 }
 
+export interface RaceCombinationSummary {
+  id: number;
+  circuit: string;
+  category: string;
+  simulator: string;
+}
+
 export interface RaceUserResponse {
   id: number;
   startPosition?: number;
@@ -32,6 +39,6 @@ export interface RaceUserResponse {
     id: number;
     raceDateTime: Date;
     registrationDeadline: Date;
-    combination: number;
+    combination: RaceCombinationSummary;
   };
 }
