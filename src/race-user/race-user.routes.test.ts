@@ -10,6 +10,8 @@ import { Circuit } from '../circuit/circuit.entity.js';
 import { RaceUser } from './race-user.entity.js';
 import { User, UserType } from '../user/user.entity.js';
 import { TokenService } from '../auth/token.service.js';
+import { MAX_LIMIT } from '../shared/pagination.js';
+import type { RaceCombinationSummary } from './race-user.types.js';
 import {
   adminToken,
   seedCatalog,
@@ -17,6 +19,7 @@ import {
   seedCombination,
   seedRace,
   seedUser,
+  seedRaceUser,
   type CatalogIds,
   MALFORMED_IDS,
   expectBadRequest,
@@ -93,15 +96,8 @@ describe('race-user.routes: IDs malformados responden 400', () => {
 
   // Cada DELETE arranca con su propia inscripcion: si el ID se trunca, borra
   // el registro real y el resto de los casos no puede depender de el.
-  async function registerUser(): Promise<number> {
-    const em = orm.em.fork();
-    const raceUser = em.create(RaceUser, {
-      registrationDateTime: new Date(),
-      race: em.getReference(Race, raceId),
-      user: em.getReference(User, user.id!),
-    });
-    await em.flush();
-    return raceUser.id!;
+  function registerUser(): Promise<number> {
+    return seedRaceUser(raceId, user.id!);
   }
 
   // La inscripcion es unica por (usuario, carrera): se recrea si un caso
@@ -174,16 +170,37 @@ describe('race-user.routes: IDs malformados responden 400', () => {
   });
 });
 
-interface CombinationSummary {
-  id: number;
-  circuit: string;
-  category: string;
-  simulator: string;
-}
-
 interface RaceUserBody {
   id: number;
   race: { id: number; combination: unknown };
+}
+
+// Otros archivos de test insertan y borran inscripciones en paralelo, asi que
+// la posicion de un id en el listado (ordenado por id ASC) se puede correr
+// entre el count y el GET. Se arranca medio limite antes de la posicion
+// estimada y se avanza con paginas solapadas hasta encontrar todos los ids.
+async function listRaceUsersIncluding(ids: number[]): Promise<RaceUserBody[]> {
+  const margin = MAX_LIMIT / 2;
+  const before = await orm.em.fork().count(RaceUser, { id: { $lt: Math.min(...ids) } });
+  const found = new Map<number, RaceUserBody>();
+  let offset = Math.max(0, before - margin);
+
+  while (found.size < ids.length) {
+    const res = await request(app)
+      .get('/api/race-users')
+      .query({ limit: MAX_LIMIT, offset })
+      .set('Authorization', `Bearer ${adminToken()}`);
+    expect(res.status).toBe(200);
+    const page: RaceUserBody[] = res.body.data;
+    if (page.length === 0) {
+      break;
+    }
+    for (const raceUser of page.filter((row) => ids.includes(row.id))) {
+      found.set(raceUser.id, raceUser);
+    }
+    offset += margin;
+  }
+  return [...found.values()];
 }
 
 // seedCatalog solo devuelve ids: los nombres se leen de la base para
@@ -191,7 +208,7 @@ interface RaceUserBody {
 async function readCombinationSummary(
   catalog: CatalogIds,
   combinationId: number,
-): Promise<CombinationSummary> {
+): Promise<RaceCombinationSummary> {
   const em = orm.em.fork();
   const [circuit, category, simulator] = await Promise.all([
     em.findOneOrFail(Circuit, { id: catalog.circuitId }),
@@ -215,7 +232,7 @@ describe('race-user.routes: la inscripcion devuelve la combinacion con circuito,
   let openRaceId: number;
   let user: User;
   let raceUserId: number;
-  let expectedCombination: CombinationSummary;
+  let expectedCombination: RaceCombinationSummary;
 
   function findSeeded(body: RaceUserBody[]): RaceUserBody | undefined {
     return body.find((raceUser) => raceUser.id === raceUserId);
@@ -240,14 +257,7 @@ describe('race-user.routes: la inscripcion devuelve la combinacion con circuito,
     openRaceId = openRace.id!;
     user = await seedUser('rucombo');
 
-    const em = orm.em.fork();
-    const raceUser = em.create(RaceUser, {
-      registrationDateTime: new Date(),
-      race: em.getReference(Race, registeredRaceId),
-      user: em.getReference(User, user.id!),
-    });
-    await em.flush();
-    raceUserId = raceUser.id!;
+    raceUserId = await seedRaceUser(registeredRaceId, user.id!);
 
     expectedCombination = await readCombinationSummary(catalog, combinationId);
   });
@@ -262,17 +272,7 @@ describe('race-user.routes: la inscripcion devuelve la combinacion con circuito,
   });
 
   it('GET /api/race-users incluye la combinacion completa en la pagina del registro', async () => {
-    // El listado ordena por id ASC: el offset es la cantidad de registros
-    // previos, asi la pagina incluye el sembrado aunque haya otros datos.
-    const offset = await orm.em.fork().count(RaceUser, { id: { $lt: raceUserId } });
-
-    const res = await request(app)
-      .get('/api/race-users')
-      .query({ limit: 1, offset })
-      .set('Authorization', `Bearer ${adminToken()}`);
-
-    expect(res.status).toBe(200);
-    const seeded = findSeeded(res.body.data);
+    const seeded = findSeeded(await listRaceUsersIncluding([raceUserId]));
     expect(seeded?.race.combination).toEqual(expectedCombination);
   });
 
@@ -328,7 +328,7 @@ describe('race-user.routes: cada inscripcion devuelve su propia combinacion', ()
   const catalogs: CatalogIds[] = [];
   const combinationIds: number[] = [];
   const raceIds: number[] = [];
-  const expectedByRaceUserId = new Map<number, CombinationSummary>();
+  const expectedByRaceUserId = new Map<number, RaceCombinationSummary>();
   let user: User;
 
   function combinationsOf(body: RaceUserBody[]): Map<number, unknown> {
@@ -350,15 +350,9 @@ describe('race-user.routes: cada inscripcion devuelve su propia combinacion', ()
       );
       raceIds.push(race.id!);
 
-      const em = orm.em.fork();
-      const raceUser = em.create(RaceUser, {
-        registrationDateTime: new Date(),
-        race: em.getReference(Race, race.id!),
-        user: em.getReference(User, user.id!),
-      });
-      await em.flush();
+      const raceUserId = await seedRaceUser(race.id!, user.id!);
       expectedByRaceUserId.set(
-        raceUser.id!,
+        raceUserId,
         await readCombinationSummary(catalog, combination.id!),
       );
     }
@@ -386,21 +380,8 @@ describe('race-user.routes: cada inscripcion devuelve su propia combinacion', ()
   });
 
   it('GET /api/race-users asocia cada inscripcion de la pagina con su combinacion', async () => {
-    // Otros archivos de test pueden insertar inscripciones en paralelo: la
-    // pagina cubre todo el rango de ids sembrados, no solo dos filas.
-    const seededIds = [...expectedByRaceUserId.keys()];
-    const em = orm.em.fork();
-    const offset = await em.count(RaceUser, { id: { $lt: Math.min(...seededIds) } });
-    const limit = await em.count(RaceUser, {
-      id: { $gte: Math.min(...seededIds), $lte: Math.max(...seededIds) },
-    });
+    const raceUsers = await listRaceUsersIncluding([...expectedByRaceUserId.keys()]);
 
-    const res = await request(app)
-      .get('/api/race-users')
-      .query({ limit, offset })
-      .set('Authorization', `Bearer ${adminToken()}`);
-
-    expect(res.status).toBe(200);
-    expect(combinationsOf(res.body.data)).toEqual(expectedByRaceUserId);
+    expect(combinationsOf(raceUsers)).toEqual(expectedByRaceUserId);
   });
 });
