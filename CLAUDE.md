@@ -20,7 +20,5 @@ antes de empezar.
   invocarlas (`/tdd`, `/mysql`, ...) sin duplicarlas. Agregar skills siempre
   en `.agents/skills/`. En Windows el symlink requiere
   `git config core.symlinks true` y modo desarrollador.
-- MCPs: `.mcp.json` (Claude Code) y `opencode.json` (OpenCode) declaran los
-  mismos servers; si cambia uno, cambian los dos en el mismo commit. Sintaxis
-  de variables: `${VAR}` acá, `{env:VAR}` en OpenCode.
-- `.claude/settings.local.json` es personal y está en `.gitignore`.
+- MCPs: Claude Code lee `.mcp.json`; sintaxis de variables `${VAR}` (en
+  `opencode.json` es `{env:VAR}`).
