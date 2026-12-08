@@ -21,6 +21,6 @@ Reglas:
 - Verificacion = ejecutar, no afirmar: `pnpm build && pnpm test`.
   Ojo con la DB: local puerto 3307
   (`compose.dev.yaml`), CI 3306; no mezclar. Reporta el resultado exacto
-  al orquestador.
+  a la sesión principal.
 - Commits `test:` atomicos en la rama actual. NO pushees (permiso denegado),
   NO crees PRs.

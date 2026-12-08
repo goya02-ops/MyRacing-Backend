@@ -30,3 +30,6 @@ dist/**/*
 
 # TypeScript incremental build cache (no needed with tsx)
 tsconfig.tsbuildinfo
+
+# Permisos personales de Claude Code
+.claude/settings.local.json

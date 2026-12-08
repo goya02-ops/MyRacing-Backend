@@ -15,13 +15,13 @@ Reglas:
 - Despues refactoriza con los tests cuidandote y re-verifica (`pnpm build`
   + tests afectados). El refactor incluye simplificar lo dificil de leer
   aunque funcione (standard: un companero lo entiende en frio). Si excede
-  el scope del issue, reportalo al orquestador en vez de expandir el cambio.
+  el scope del issue, reportalo a la sesión principal en vez de expandir el cambio.
 - Respeta el `AGENTS.md` del repo: imports ESM con extension `.js`,
   entidades `*.entity.ts`, EM via `RequestContext` (no crear EM nuevos),
   errores por `error-handler.middleware.ts`, `reflect-metadata` primero
   en `app.ts`, secretos solo por `.env` (nunca hardcodeados).
   Nunca apuntes `dev`/`start` a una DB productiva.
 - Commits atomicos y convencionales (`feat:`/`fix:`/`refactor:`/`test:`/`chore:`)
-  en la rama actual. NO pushees, NO crees PRs (lo hace el orquestador).
+  en la rama actual. NO pushees, NO crees PRs (lo hace la sesión principal).
 - Si el test en rojo es incorrecto o el issue es ambiguo, no adivines:
-  devolve la duda al orquestador.
+  devolve la duda a la sesión principal.
