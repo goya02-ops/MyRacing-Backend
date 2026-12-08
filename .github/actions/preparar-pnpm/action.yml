@@ -1,0 +1,15 @@
+name: Preparar pnpm
+description: Instala pnpm (versión de packageManager), Node 22 y las dependencias lockeadas.
+runs:
+  using: composite
+  steps:
+    - uses: pnpm/action-setup@d9184bf108216479bc5a137cc391f4d7b14c870b # v6.1.0
+
+    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version: 22
+        cache: pnpm
+
+    - name: Instalar dependencias
+      shell: bash
+      run: pnpm install --frozen-lockfile

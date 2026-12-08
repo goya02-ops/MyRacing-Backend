@@ -1,27 +1,76 @@
 name: CI
 
+# Checks obligatorios (branch protection):
+#   develop y main: Secrets scan, Lint, Build, Tests, SonarCloud Code Analysis
+#                   (Quality Gate sobre el código nuevo del PR).
+#   solo main:      Coverage (total ≥80%) y Quality Gate (proyecto).
+# Cada check corre en las ramas donde es obligatorio: uno que no corre deja el
+# PR bloqueado para siempre.
+#
+# Solo `pull_request` (nunca `pull_request_target`): los PRs desde forks no
+# reciben secrets ni token con escritura, así que fallan en los jobs que los
+# necesitan en vez de exponerlos.
 on:
   push:
     branches: [develop, main]
   pull_request:
+    branches: [develop, main]
+
+permissions:
+  contents: read
+
+# En PRs, un push nuevo cancela la corrida vieja. En develop y main nunca:
+# Deploy espera que el CI de cada push termine.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  secrets-scan:
+    name: Secrets scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Rango de commits a escanear
+        # Solo los commits nuevos: el historial viejo ya es público y se
+        # limpia rotando credenciales, no reescribiéndolo.
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_AFTER: ${{ github.sha }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            rango="$PR_BASE..$PR_HEAD"
+          elif [ "$PUSH_BEFORE" = "0000000000000000000000000000000000000000" ]; then
+            rango="$PUSH_AFTER~1..$PUSH_AFTER"
+          else
+            rango="$PUSH_BEFORE..$PUSH_AFTER"
+          fi
+          echo "Rango: $rango"
+          echo "RANGO=$rango" >> "$GITHUB_ENV"
+
+      - name: gitleaks
+        # Imagen fijada por digest (v8.30.1): la action oficial pide licencia
+        # para organizaciones.
+        run: |
+          docker run --rm -v "$PWD:/repo" \
+            zricethezav/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
+            git /repo --redact --no-banner --verbose --log-opts="$RANGO"
+
   lint:
     name: Lint
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: pnpm/action-setup@d9184bf108216479bc5a137cc391f4d7b14c870b # v6.1.0
+      - uses: ./.github/actions/preparar-pnpm
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 22
-          cache: pnpm
-
-      - run: pnpm install --frozen-lockfile
-
-      - name: Lint
+      - name: Lint (--max-warnings 0)
         run: pnpm lint
 
   build:
@@ -30,14 +79,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: pnpm/action-setup@d9184bf108216479bc5a137cc391f4d7b14c870b # v6.1.0
-
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 22
-          cache: pnpm
-
-      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/preparar-pnpm
 
       - name: Compile TypeScript
         run: pnpm build
@@ -45,7 +87,7 @@ jobs:
   test:
     name: Tests
     runs-on: ubuntu-latest
-    env:
+    env: &test-env
       DB_HOST: 127.0.0.1
       DB_PORT: 3306
       DB_NAME: myracing
@@ -53,77 +95,95 @@ jobs:
       DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
       JWT_SECRET: ci_secret_for_tests
       JWT_REFRESH_SECRET: ci_refresh_secret_for_tests
-      MERCADOPAGO_ACCESS_TOKEN: ci_mp_token_for_tests 
+      MERCADOPAGO_ACCESS_TOKEN: ci_mp_token_for_tests
       URL_FRONTEND: http://localhost:5173
     steps:
-      - name: Start MySQL (ephemeral, CI only)
-        # Secrets por env (Sonar S7636: nunca expandir secrets en run).
+      # MySQL efímera, solo para este job. Secrets por env, nunca expandidos
+      # en run (Sonar S7636). Coverage reutiliza estos dos steps (anclas YAML).
+      - &mysql-start
+        name: Start MySQL (ephemeral, CI only)
         run: |
           docker run -d --name mysql \
-            -e MYSQL_ROOT_PASSWORD="$MYSQL_ROOT_PASSWORD" \
+            -e MYSQL_ROOT_PASSWORD \
             -e MYSQL_DATABASE=myracing \
             -e MYSQL_USER=admin \
-            -e MYSQL_PASSWORD="$MYSQL_PASSWORD" \
+            -e MYSQL_PASSWORD \
             -p 3306:3306 \
-            --health-cmd='mysqladmin ping -h 127.0.0.1 -u admin -p"$MYSQL_PASSWORD"' \
-            --health-interval=10s --health-timeout=5s --health-retries=10 \
             mysql:8.0
         env:
           MYSQL_ROOT_PASSWORD: ${{ secrets.MYSQL_ROOT_PASSWORD }}
           MYSQL_PASSWORD: ${{ secrets.DB_PASSWORD }}
 
-      - name: Wait for MySQL
+      - &mysql-wait
+        name: Wait for MySQL
+        # Login real del usuario de la app: `mysqladmin ping` responde aunque
+        # la contraseña no coincida.
         run: |
-          for i in $(seq 1 30); do
-            docker exec mysql mysqladmin ping -h 127.0.0.1 -u admin -p"$DB_PASSWORD" && break
+          for _ in $(seq 1 30); do
+            if docker exec -e MYSQL_PWD="$DB_PASSWORD" mysql mysql -h 127.0.0.1 -u admin -e 'SELECT 1' >/dev/null 2>&1; then
+              exit 0
+            fi
             sleep 2
           done
-          docker exec mysql mysqladmin ping -h 127.0.0.1 -u admin -p"$DB_PASSWORD"
-        env:
-          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          echo "::error::MySQL no respondió a tiempo (¿faltan los secrets? Los PRs desde forks no los reciben)."
+          docker logs mysql
+          exit 1
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: pnpm/action-setup@d9184bf108216479bc5a137cc391f4d7b14c870b # v6.1.0
+      - uses: ./.github/actions/preparar-pnpm
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 22
-          cache: pnpm
-
-      - run: pnpm install --frozen-lockfile
-
-      - name: Run tests
-        run: pnpm test
+      - name: Run tests (mide cobertura para Sonar, sin exigir el 80%)
+        run: pnpm test:coverage:report
 
       - name: Upload coverage
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
         with:
           name: backend-coverage
           path: coverage/
           include-hidden-files: true
-          if-no-files-found: ignore
+          if-no-files-found: error
+
+  sonar:
+    name: SonarCloud scan
+    runs-on: ubuntu-latest
+    needs: test
+    # Envía el análisis con la cobertura del job Tests. El resultado aparece
+    # como el check "SonarCloud Code Analysis" de la app de SonarQube Cloud,
+    # con el Quality Gate sobre el código nuevo del PR.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Sonar necesita el historial para detectar el código nuevo.
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: backend-coverage
+          path: coverage/
+
+      - name: SonarCloud scan
+        uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 
   coverage:
     name: Coverage
     runs-on: ubuntu-latest
-    # Gate de producción: solo corre en PRs a main y pushes a main.
-    # En develop no corre (ahí solo se exige que los tests pasen, sin coverage).
+    # Gate de producción: cobertura TOTAL ≥80% (thresholds de vitest).
+    # Solo en PRs y pushes a main; en develop la cobertura del código nuevo
+    # la exige el Quality Gate de Sonar.
     if: >-
       (github.event_name == 'pull_request' && github.base_ref == 'main') ||
       (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    env: *test-env
     steps:
+      - *mysql-start
+      - *mysql-wait
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: pnpm/action-setup@d9184bf108216479bc5a137cc391f4d7b14c870b # v6.1.0
-
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 22
-          cache: pnpm
-
-      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/preparar-pnpm
 
       - name: Coverage total ≥80% (vitest thresholds)
         run: pnpm test:coverage
@@ -131,8 +191,9 @@ jobs:
   quality-gate:
     name: Quality Gate (proyecto)
     runs-on: ubuntu-latest
-    # Gate de producción: exige el Quality Gate del PROYECTO completo
-    # (no solo del código nuevo del PR). Solo corre en PRs a main y pushes a main.
+    # Gate de producción: Quality Gate del PROYECTO completo, no solo del
+    # código nuevo. Espera al análisis de este commit. Solo en main.
+    needs: sonar
     if: >-
       (github.event_name == 'pull_request' && github.base_ref == 'main') ||
       (github.event_name == 'push' && github.ref == 'refs/heads/main')
@@ -142,12 +203,14 @@ jobs:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         run: |
           if [ -z "$SONAR_TOKEN" ]; then
-            echo "Falta el secret SONAR_TOKEN: no se puede verificar el Quality Gate."
+            echo "::error::Falta el secret SONAR_TOKEN: no se puede verificar el Quality Gate."
             exit 1
           fi
-          status=$(curl -s -u "$SONAR_TOKEN:" "https://sonarcloud.io/api/qualitygates/project_status?projectKey=goya02-ops_MyRacing-Backend" | jq -r '.projectStatus.status')
+          status=$(curl -sf -H "Authorization: Bearer $SONAR_TOKEN" \
+            "https://sonarcloud.io/api/qualitygates/project_status?projectKey=goya02-ops_MyRacing-Backend" \
+            | jq -r '.projectStatus.status')
           echo "Quality Gate del proyecto: $status"
           if [ "$status" != "OK" ]; then
-            echo "Quality Gate NO OK: este cambio no puede mergearse a main."
+            echo "::error::Quality Gate NO OK: este cambio no puede mergearse a main."
             exit 1
           fi
