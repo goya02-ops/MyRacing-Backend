@@ -10,7 +10,8 @@
     "lint": "eslint . --max-warnings 0",
     "start": "node dist/server.js",
     "test": "vitest run",
-    "test:coverage": "vitest run --coverage"
+    "test:coverage": "vitest run --coverage",
+    "test:coverage:report": "vitest run --coverage --no-coverage.thresholds"
   },
   "keywords": [],
   "author": "",
