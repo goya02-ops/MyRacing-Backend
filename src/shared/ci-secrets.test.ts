@@ -57,9 +57,14 @@ describe('CI secrets', () => {
     }
   });
 
-  it('no hay passwords MySQL hardcodeadas en el yaml', () => {
-    expect(ciYml).not.toContain('MiR@cing_2025!');
-    expect(ciYml).not.toContain('root_password_segura');
+  it('toda clave `MYSQL_PASSWORD:` / `MYSQL_ROOT_PASSWORD:` sale de un secret', () => {
+    const mysqlPasswordLines = ciYml
+      .split('\n')
+      .filter((line) => /^\s*MYSQL_(ROOT_)?PASSWORD:/.test(line));
+    expect(mysqlPasswordLines.length).toBeGreaterThan(0);
+    for (const line of mysqlPasswordLines) {
+      expect(line).toMatch(/\$\{\{\s*secrets\.\w+\s*\}\}/);
+    }
   });
 
   it('los placeholders de CI no secretos se mantienen (`JWT_*`/`MERCADOPAGO_ACCESS_TOKEN` con `ci_*`)', () => {
