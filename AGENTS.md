@@ -92,6 +92,6 @@ Módulos: `auth`, `user`, `membership`, `simulator`, `category`,
 
 ## Referencias
 
-Metodología, gates, roles TDD, sesiones y E2E: única fuente en el `AGENTS.md` de `MyRacing-DevOps` (carpeta hermana `../MyRacing-DevOps/`). Roles del pipeline en `.claude/agents/` y `.opencode/agents/` (mismo cuerpo, lo controla `src/shared/agent-roles.test.ts`). Skills vendoreadas en `.agents/skills/` (cargar solo si aplica); tests solo con Vitest + supertest.
+Metodología, gates, roles TDD, sesiones y E2E: única fuente en el `AGENTS.md` de `MyRacing-DevOps` (carpeta hermana `../MyRacing-DevOps/`). Roles del pipeline en `.claude/agents/` y `.opencode/agents/`: copias generadas desde `docs/roles/` de DevOps (`scripts/generar-agentes.sh`), no se editan a mano. Plantillas de issue y PR en `.github/`, copiadas desde DevOps. Skills vendoreadas en `.agents/skills/` (cargar solo si aplica); tests solo con Vitest + supertest.
 
 Tablero Kanban `MyRacing`: al abrir la PR contra `develop`, la issue pasa a **In review** (flujo completo en `README.md`).

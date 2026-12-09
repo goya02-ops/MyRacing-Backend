@@ -14,8 +14,10 @@ antes de empezar.
 ## Solo para Claude Code
 
 - Roles del pipeline TDD como subagentes en `.claude/agents/` (`tester`,
-  `programador`, `juez`). El cuerpo es el mismo que en `.opencode/agents/`:
-  si cambiás uno, cambiá el otro (`src/shared/agent-roles.test.ts` lo exige).
+  `programador`, `juez`), con el mismo cuerpo que `.opencode/agents/`. Son
+  copias generadas desde `docs/roles/` de DevOps con
+  `scripts/generar-agentes.sh`: no se editan a mano
+  (`src/shared/agent-roles.test.ts` controla que coincidan).
 - Skills: `.claude/skills` es un symlink a `.agents/skills/` para listarlas e
   invocarlas (`/tdd`, `/mysql`, ...) sin duplicarlas. Agregar skills siempre
   en `.agents/skills/`. En Windows el symlink requiere
