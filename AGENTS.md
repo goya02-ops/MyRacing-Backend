@@ -18,37 +18,44 @@ Verificación antes de commitear: `pnpm lint && pnpm build`.
 
 ## Quirks
 
-* Imports ESM con extensión `.js` (`../user/user.entity.js` aunque el archivo sea `.ts`).
+* Imports ESM con extensión `.js` (`./race.logic.js` aunque el archivo sea `race.logic.ts`).
 * Entidades `*.entity.ts` con alta explícita en `src/shared/orm.ts` (sin globs): si no se agrega, no se registra.
 * `src/shared/orm.ts` conecta con top-level await: importarlo exige MySQL alcanzable; usa `dbName: DB_NAME`.
 * `src/server.ts` llama a `syncSchema()` (sin migraciones). Nunca `dev`/`start` contra DB productiva.
 * `src/app.ts` solo exporta `app` (sin `listen` ni `syncSchema`) para supertest; `reflect-metadata` va primero.
 * Todo request corre en `RequestContext.create(orm.em)`: usar `orm.em` del contexto y `em.flush()`.
-* `src/shared/config.ts` trae fallbacks JWT inseguros: usar `.env` real. `BREVO_API_KEY`/`FROM_EMAIL` son opcionales.
+* `src/shared/config.ts` falla al importar si faltan `JWT_SECRET`/`JWT_REFRESH_SECRET` (o son iguales) o `DB_USER`/`DB_PASSWORD`. `BREVO_API_KEY`/`FROM_EMAIL` son opcionales.
 * `BaseEntity` da id `number` autoincremental (sin UUID ni timestamps).
 
 ## Entorno
 
 Ver `.env.example`: `DB_*`, `JWT_SECRET`, `JWT_REFRESH_SECRET`, `MERCADOPAGO_ACCESS_TOKEN`, `URL_FRONTEND/BACKEND/WEBHOOK_MP`; opcionales `SEED_ADMIN_EMAIL`/`SEED_ADMIN_PASSWORD` (crean el admin inicial al arrancar si no existe).
-* Dev: `docker compose -f ../MyRacing-DevOps/compose.dev.yaml up -d` → puerto **3307**, user `adminMyRacing` (contraseña en el `.env` de DevOps). `DB_USER`/`DB_PASSWORD` son obligatorios y sin default: el arranque falla si faltan.
-* Dos modos de dev (README de DevOps): local (lo de arriba + `pnpm dev`) o todo en Docker (`docker compose up --build` desde DevOps). El Dockerfile de dev vive en DevOps: **nunca** agregar un `Dockerfile` acá (Railway lo usaría para el deploy en vez del buildpack).
+* Dev: cualquier MySQL 8 en el puerto **3307**, base `myracing`, usuario `adminMyRacing`. `DB_USER`/`DB_PASSWORD` son obligatorios y sin default: el arranque falla si faltan. Con Docker, exportando antes `MYSQL_PASSWORD` (igual a `DB_PASSWORD`) y `MYSQL_ROOT_PASSWORD` en la shell:
+  ```bash
+  docker run -d --name myracing-mysql -p 3307:3306 -e MYSQL_DATABASE=myracing -e MYSQL_USER=adminMyRacing -e MYSQL_PASSWORD -e MYSQL_ROOT_PASSWORD mysql:8.0
+  ```
+* **Nunca** agregar un `Dockerfile` acá: Railway lo usaría para el deploy en vez del buildpack.
 * CI (`.github/workflows/ci.yml`): MySQL efímera con `docker run` → puerto **3306** (sin `services:`; secrets solo vía `env:` del step, nunca en `run:`). Checks: `Secrets scan` (gitleaks sobre los commits nuevos), `Lint`, `Build`, `Tests` y `SonarCloud scan` en `develop` y `main`; `Coverage` y `Quality Gate (proyecto)` solo en `main`. El análisis de Sonar corre desde CI con `sonar-project.properties` para importar la cobertura.
+
+## Contrato de la API
+
+`docs/contrato/openapi.yaml` es la fuente de verdad de la API. Un cambio de ruta, auth, body, respuesta o error actualiza el contrato en el mismo PR.
 
 ## Estructura
 
-* `src/<feature>/`: `*.entity` / `*.routes` / `*.controller` (+ `*.service/logic/utils` opcional), montado en `/api/<feature>`. Compartido en `src/shared/` y `src/utils/`. Prueba manual en `*.http` por módulo.
+* `src/<feature>/`: `*.entity` / `*.routes` / `*.controller` (+ `*.service/logic/utils` opcional), montado en `/api/...` (el prefijo exacto, a veces en plural, está en `src/app.ts`). Compartido en `src/shared/` y `src/utils/`. Prueba manual en `*.http` por módulo.
 * Errores → `error-handler.middleware.ts` (antes del 404 `{ message: 'Not Found' }`).
 
 ## Arquitectura (flujo de un request)
 
 `server.ts` (`syncSchema()` + `listen`) → `app.ts` → middlewares globales
 (`express.json`, CORS con whitelist de `URL_FRONTEND`, `RequestContext`) →
-router `/api/<feature>` → `authenticateToken` / `requireAdmin` (si aplica) →
+router `/api/...` → `authenticateToken` / `requireAdmin` (si aplica) →
 `sanitize<X>Input` → controller → service → MikroORM (`orm.em`).
 
 - **Routes** (`*.routes.ts`): solo cablean middlewares y controller. Auth en
   `src/auth/auth.middleware.ts` (`authenticateToken` lee `Authorization: Bearer`,
-  401 sin token / 403 inválido; `requireAdmin` exige `type === 'admin'`).
+  401 sin token o con token inválido; `requireAdmin` exige `type === 'admin'`).
 - **Controller** (`*.controller.ts`): delgado. Un `sanitize<X>Input` copia a
   `req.body.sanitizeInput` solo los campos permitidos y borra los `undefined`.
   Cada handler hace `try { ... } catch (e) { handleControllerError(e, res) }` y
@@ -81,6 +88,40 @@ Módulos: `auth`, `user`, `membership`, `simulator`, `category`,
 - Sin MySQL local (ver "Entorno") los tests fallan al importar `orm.ts`; en ese caso al menos correr
   `pnpm lint && pnpm build` y avisar que los tests no se ejecutaron.
 
+## Metodología
+
+### TDD y roles
+- Test en rojo → código mínimo en verde → refactor → todo verde. En código existente, tests de caracterización primero.
+- tester: escribe primero el test que falla y verifica ejecutando, no afirmando.
+- programador: código mínimo para pasar a verde, refactor y commits atómicos.
+- juez: solo lectura. Veredicto APROBADO o CAMBIOS con archivo:línea. La legibilidad es criterio de veto.
+- Los subagentes no pushean ni abren PRs.
+
+### Niveles de proceso
+- Completo (lógica de negocio, pagos, auth, contrato): tester → programador → tester → juez. Máximo 3 rondas de juez; después se escala a una persona.
+- Ligero (CRUD, validaciones, UI con tests existentes): tester → programador, con gates verdes antes del PR.
+- Sin pipeline (docs, configuración, CI, dependencias): cambio directo con gates verdes.
+- El nivel se indica en el issue y en la descripción del PR.
+
+### Ramas y commits
+- feature/<id>-<tema> para issues, chore/<tema> para el resto, siempre desde develop.
+- Commits atómicos y convencionales (feat:, fix:, test:, refactor:, chore:), en español.
+- Prohibido referenciar issues en código, comentarios o nombres de tests: solo en commits, PRs e issues.
+
+### PRs y merge
+- Los agentes pueden pushear solo a su rama. Abren el PR como draft y lo pasan a listo cuando los checks están en verde, siempre con confirmación de una persona.
+- develop: 1 aprobación de un integrante distinto del autor. main: 2 aprobaciones de integrantes distintos del autor.
+- El merge lo hace una persona con el botón. Sin auto-merge. Ningún agente mergea.
+- Si un check obligatorio falla, no se mergea.
+
+### Permisos de los agentes
+- Sin confirmación: leer, correr tests, lint, build y el stack de dev, commitear y pushear a su rama.
+- Con confirmación de una persona: abrir PR, push a develop o main, force push, borrar ramas, dependencias nuevas, cambios en CI, .github o Docker, escrituras en Railway o Vercel, leer o escribir .env.
+- Nunca escribir credenciales en archivos versionados ni en el chat.
+
+### Definición de terminado
+PR mergeado con checks verdes, rama borrada, worktree eliminado si se usó, contrato actualizado si cambió, issue cerrada en el Kanban.
+
 ## Convenciones de código
 
 * Comentarios en español, solo para el *porqué*. Las referencias `BE-NN` que ya existen en `src/` son anteriores a la regla de no citar issues en código: no agregar nuevas y quitarlas al tocar ese archivo.
@@ -92,6 +133,6 @@ Módulos: `auth`, `user`, `membership`, `simulator`, `category`,
 
 ## Referencias
 
-Metodología, gates, roles TDD, sesiones y E2E: única fuente en el `AGENTS.md` de `MyRacing-DevOps` (carpeta hermana `../MyRacing-DevOps/`). Roles del pipeline en `.claude/agents/` y `.opencode/agents/`: copias generadas desde `docs/roles/` de DevOps (`scripts/generar-agentes.sh`), no se editan a mano. Plantillas de issue y PR en `.github/`, copiadas desde DevOps. Skills vendoreadas en `.agents/skills/` (cargar solo si aplica); tests solo con Vitest + supertest.
+Roles del pipeline en `.claude/agents/` (Claude Code) y `.opencode/agents/` (OpenCode): el frontmatter difiere y el cuerpo tiene que ser el mismo (`src/shared/agent-roles.test.ts`). Skills vendoreadas en `.agents/skills/` (cargar solo si aplica); tests solo con Vitest + supertest.
 
 Tablero Kanban `MyRacing`: al abrir la PR contra `develop`, la issue pasa a **In review** (flujo completo en `README.md`).
