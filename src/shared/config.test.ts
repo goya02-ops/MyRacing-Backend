@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { resolveJwtSecrets } from './config.js';
+import { resolveDbCredentials, resolveJwtSecrets } from './config.js';
 
 describe('resolveJwtSecrets', () => {
   it('devuelve los secretos cuando ambos existen y son distintos', () => {
@@ -46,4 +46,50 @@ describe('resolveJwtSecrets', () => {
       }),
     ).toThrow('JWT_SECRET and JWT_REFRESH_SECRET must be different');
   });
+});
+
+// Las credenciales de la base salen solo del entorno, sin valores por defecto.
+// Se rechaza el valor ausente, vacío o de solo espacios. Para valores válidos
+// solo se fija el caso sin espacios: no se exige recortar la contraseña.
+describe('resolveDbCredentials', () => {
+  it('devuelve usuario y contraseña cuando ambos existen', () => {
+    const result = resolveDbCredentials({
+      DB_USER: 'adminMyRacing',
+      DB_PASSWORD: 'clave_de_prueba',
+    });
+
+    expect(result).toEqual({
+      dbUser: 'adminMyRacing',
+      dbPassword: 'clave_de_prueba',
+    });
+  });
+
+  it('falla si falta DB_USER, está vacío o es solo espacios', () => {
+    expect(() =>
+      resolveDbCredentials({ DB_PASSWORD: 'clave_de_prueba' }),
+    ).toThrow('DB_USER is required');
+    expect(() =>
+      resolveDbCredentials({ DB_USER: '', DB_PASSWORD: 'clave_de_prueba' }),
+    ).toThrow('DB_USER is required');
+    expect(() =>
+      resolveDbCredentials({ DB_USER: '   ', DB_PASSWORD: 'clave_de_prueba' }),
+    ).toThrow('DB_USER is required');
+  });
+
+  it('falla si falta DB_PASSWORD, está vacía o es solo espacios', () => {
+    expect(() =>
+      resolveDbCredentials({ DB_USER: 'adminMyRacing' }),
+    ).toThrow('DB_PASSWORD is required');
+    expect(() =>
+      resolveDbCredentials({ DB_USER: 'adminMyRacing', DB_PASSWORD: '' }),
+    ).toThrow('DB_PASSWORD is required');
+    expect(() =>
+      resolveDbCredentials({ DB_USER: 'adminMyRacing', DB_PASSWORD: '   ' }),
+    ).toThrow('DB_PASSWORD is required');
+  });
+
+  it('valida DB_USER antes que DB_PASSWORD cuando faltan los dos', () => {
+    expect(() => resolveDbCredentials({})).toThrow('DB_USER is required');
+  });
+
 });
