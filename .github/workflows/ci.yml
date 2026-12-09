@@ -91,7 +91,7 @@ jobs:
       DB_HOST: 127.0.0.1
       DB_PORT: 3306
       DB_NAME: myracing
-      DB_USER: admin
+      DB_USER: adminMyRacing
       DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
       JWT_SECRET: ci_secret_for_tests
       JWT_REFRESH_SECRET: ci_refresh_secret_for_tests
@@ -106,12 +106,13 @@ jobs:
           docker run -d --name mysql \
             -e MYSQL_ROOT_PASSWORD \
             -e MYSQL_DATABASE=myracing \
-            -e MYSQL_USER=admin \
+            -e MYSQL_USER \
             -e MYSQL_PASSWORD \
             -p 3306:3306 \
             mysql:8.0
         env:
           MYSQL_ROOT_PASSWORD: ${{ secrets.MYSQL_ROOT_PASSWORD }}
+          MYSQL_USER: ${{ env.DB_USER }}
           MYSQL_PASSWORD: ${{ secrets.DB_PASSWORD }}
 
       - &mysql-wait
@@ -120,7 +121,7 @@ jobs:
         # la contraseña no coincida.
         run: |
           for _ in $(seq 1 30); do
-            if docker exec -e MYSQL_PWD="$DB_PASSWORD" mysql mysql -h 127.0.0.1 -u admin -e 'SELECT 1' >/dev/null 2>&1; then
+            if docker exec -e MYSQL_PWD="$DB_PASSWORD" mysql mysql -h 127.0.0.1 -u "$DB_USER" -e 'SELECT 1' >/dev/null 2>&1; then
               exit 0
             fi
             sleep 2

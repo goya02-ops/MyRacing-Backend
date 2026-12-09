@@ -81,6 +81,8 @@ Copiar `.env.example` a `.env` en la raíz del proyecto y completar los valores 
 cp .env.example .env
 ```
 
+`DB_USER` (`adminMyRacing` en dev) y `DB_PASSWORD` son obligatorios y deben coincidir con los del `.env` de DevOps: si falta alguno, el backend no arranca.
+
 Opcional: `SEED_ADMIN_EMAIL` y `SEED_ADMIN_PASSWORD` crean un usuario admin al arrancar si todavía no existe (hay que definir las dos; password de al menos 8 caracteres).
 
 ### 4. Preparar la Base de Datos
