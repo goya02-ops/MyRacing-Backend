@@ -12,6 +12,7 @@ API REST Express 5 + TypeScript, MikroORM 6 + MySQL 8, auth JWT, pagos Mercado P
 | `pnpm start` | `node dist/server.js` |
 | `pnpm test` | `vitest run` (requiere MySQL viva) |
 | `pnpm test:coverage` | Thresholds 80 (solo gate de `main`) |
+| `pnpm test:coverage:report` | Mide cobertura sin exigir el umbral (job Tests de CI; `lcov` para Sonar) |
 
 Verificación antes de commitear: `pnpm lint && pnpm build`.
 
@@ -31,7 +32,7 @@ Verificación antes de commitear: `pnpm lint && pnpm build`.
 Ver `.env.example`: `DB_*`, `JWT_SECRET`, `JWT_REFRESH_SECRET`, `MERCADOPAGO_ACCESS_TOKEN`, `URL_FRONTEND/BACKEND/WEBHOOK_MP`; opcionales `SEED_ADMIN_EMAIL`/`SEED_ADMIN_PASSWORD` (crean el admin inicial al arrancar si no existe).
 * Dev: `docker compose -f ../MyRacing-DevOps/compose.dev.yaml up -d` → puerto **3307**, user `admin` (contraseña en el `.env` de DevOps).
 * Dos modos de dev (README de DevOps): local (lo de arriba + `pnpm dev`) o todo en Docker (`docker compose up --build` desde DevOps). El Dockerfile de dev vive en DevOps: **nunca** agregar un `Dockerfile` acá (Railway lo usaría para el deploy en vez del buildpack).
-* CI: MySQL efímera con `docker run` → puerto **3306** (sin `services:`; secrets solo vía `env:` del step, nunca en `run:`).
+* CI (`.github/workflows/ci.yml`): MySQL efímera con `docker run` → puerto **3306** (sin `services:`; secrets solo vía `env:` del step, nunca en `run:`). Checks: `Secrets scan` (gitleaks sobre los commits nuevos), `Lint`, `Build`, `Tests` y `SonarCloud scan` en `develop` y `main`; `Coverage` y `Quality Gate (proyecto)` solo en `main`. El análisis de Sonar corre desde CI con `sonar-project.properties` para importar la cobertura.
 
 ## Estructura
 

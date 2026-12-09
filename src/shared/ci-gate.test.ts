@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 
 // Caracterización del gate de CI: el CI debe correr tests
-// reales (`pnpm test`, sin `--if-present`) y la config de vitest debe
+// reales (vitest, sin `--if-present`) y la config de vitest debe
 // fijar `coverage.thresholds` ≥80. Se aserta sobre los fuentes porque son
 // config de CI/build, no testeables importando el módulo (ver AGENTS.md).
 const ciYml = readFileSync(
@@ -18,9 +18,19 @@ const packageJson = JSON.parse(
 ) as { scripts?: Record<string, string> };
 
 describe('CI gate', () => {
-  it('el job Tests corre `pnpm test` sin `--if-present`', () => {
-    expect(ciYml).toMatch(/run:\s*pnpm test\s*$/m);
+  it('el job Tests corre la suite real midiendo cobertura, sin `--if-present`', () => {
+    expect(ciYml).toMatch(/run:\s*pnpm test:coverage:report\s*$/m);
     expect(ciYml).not.toContain('--if-present');
+  });
+
+  it('`test:coverage:report` corre vitest con cobertura y sin exigir el umbral', () => {
+    const script = packageJson.scripts?.['test:coverage:report'] ?? '';
+    expect(script).toContain('vitest run --coverage');
+    expect(script).toContain('--no-coverage.thresholds');
+  });
+
+  it('el job Coverage exige el umbral con `pnpm test:coverage`', () => {
+    expect(ciYml).toMatch(/run:\s*pnpm test:coverage\s*$/m);
   });
 
   it('el script `test` ejecuta vitest real, no un placeholder `echo`', () => {

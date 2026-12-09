@@ -7,13 +7,13 @@ export default defineConfig({
     setupFiles: ['./src/test/setup.ts'],
     coverage: {
       provider: 'v8',
-      reporter: ['text', 'json-summary'],
+      // lcov lo importa Sonar para medir la cobertura del código nuevo.
+      reporter: ['text', 'json-summary', 'lcov'],
       include: ['src/**/*.ts'],
       exclude: ['src/**/*.d.ts', 'src/**/*.{test,spec}.ts', 'src/test/**'],
-      // Gate de producción: cobertura TOTAL ≥80%.
-      // Solo se evalúa cuando corre con --coverage (pnpm test:coverage),
-      // que el CI ejecuta únicamente en PRs/pushes a main. En develop
-      // corre pnpm test y no bloquea.
+      // Gate de producción: cobertura TOTAL ≥80% (pnpm test:coverage, job
+      // Coverage, solo en main). El job Tests corre test:coverage:report,
+      // que mide sin exigir el umbral.
       thresholds: {
         lines: 80,
         functions: 80,
