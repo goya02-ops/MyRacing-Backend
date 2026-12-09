@@ -9,7 +9,7 @@ Closes #<número> <!-- Sin issue (chore/docs/setup): explicá el motivo en una l
 
 ## Nivel de proceso
 
-<!-- Completo | Ligero | Sin pipeline (ver docs/roles/README.md de MyRacing-DevOps) -->
+<!-- Completo | Ligero | Sin pipeline (ver "Niveles de proceso" en AGENTS.md) -->
 
 ## Qué cambia
 
@@ -25,14 +25,13 @@ Closes #<número> <!-- Sin issue (chore/docs/setup): explicá el motivo en una l
 
 ## Contrato de la API
 
-<!-- "No cambia", o el link al PR de MyRacing-DevOps que modificó docs/contratos/openapi.yaml. -->
+<!-- "No cambia", o qué rutas cambian en docs/contrato/openapi.yaml. -->
 
 ## Checklist
 
-- [ ] La rama sale de `develop` (en DevOps, de `main`) y el PR apunta ahí.
-- [ ] Commits atómicos con prefijo convencional (`feat:`, `fix:`, `test:`, `refactor:`, `chore:`, `docs:`).
-- [ ] Gates del repo en verde localmente (tabla "Verificación" del `AGENTS.md` de DevOps).
+- [ ] La rama sale de `develop` y el PR apunta ahí.
+- [ ] Commits atómicos con prefijo convencional (`feat:`, `fix:`, `test:`, `refactor:`, `chore:`).
+- [ ] Gates en verde localmente (`pnpm lint && pnpm build && pnpm test`).
 - [ ] Tests que cubren el cambio (niveles completo y ligero) y veredicto APROBADO del `juez` (nivel completo).
-- [ ] Contrato actualizado antes, si el cambio lo toca.
-- [ ] Nota de traspaso creada o borrada en `docs/traspasos/` de DevOps, si corresponde.
+- [ ] Contrato actualizado en este PR, si el cambio lo toca.
 - [ ] Sin credenciales, tokens ni valores de `.env` en el diff.

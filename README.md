@@ -44,22 +44,14 @@ las que quedan libres y pasarlas a **Ready**.
 
 ## 🚀 Instalación y Ejecución
 
-### Formas de levantar
-
-Hay dos opciones, documentadas en el README de
-[`MyRacing-DevOps`](https://github.com/goya02-ops/MyRacing-DevOps#formas-de-levantar-el-proyecto):
-
-- **(A) Local por consola** (recomendada para iterar): MySQL con
-  `compose.dev.yaml` de DevOps y `pnpm dev` acá. Son los pasos de abajo.
-- **(B) Todo en Docker**: desde DevOps, `cp .env.example .env` (completar
-  JWT y token de MP) y después `docker compose up --build` levanta MySQL,
-  backend y frontend con hot reload. No necesita Node ni pnpm locales.
-
 ### 1. Requisitos Previos
 
 - **Node.js:** v22.
 - **pnpm:** v12, fijado en `packageManager` de `package.json`. Con `corepack enable` se resuelve solo.
-- **MySQL 8:** en desarrollo se levanta con `docker compose -f compose.dev.yaml up -d` desde el repo `MyRacing-DevOps` (puerto `3307`, base `myracing`).
+- **MySQL 8:** en desarrollo, puerto `3307` y base `myracing`. Con Docker, exportando antes `MYSQL_PASSWORD` y `MYSQL_ROOT_PASSWORD` en la shell:
+  ```bash
+  docker run -d --name myracing-mysql -p 3307:3306 -e MYSQL_DATABASE=myracing -e MYSQL_USER=adminMyRacing -e MYSQL_PASSWORD -e MYSQL_ROOT_PASSWORD mysql:8.0
+  ```
 
 ### 2. Obtener el Código e Instalar Dependencias
 
@@ -81,7 +73,7 @@ Copiar `.env.example` a `.env` en la raíz del proyecto y completar los valores 
 cp .env.example .env
 ```
 
-`DB_USER` (`adminMyRacing` en dev) y `DB_PASSWORD` son obligatorios y deben coincidir con los del `.env` de DevOps: si falta alguno, el backend no arranca.
+`DB_USER` (`adminMyRacing` en dev) y `DB_PASSWORD` son obligatorios y deben coincidir con los del usuario de tu MySQL: si falta alguno, el backend no arranca.
 
 Opcional: `SEED_ADMIN_EMAIL` y `SEED_ADMIN_PASSWORD` crean un usuario admin al arrancar si todavía no existe (hay que definir las dos; password de al menos 8 caracteres).
 
