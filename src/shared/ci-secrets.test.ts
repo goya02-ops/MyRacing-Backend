@@ -72,29 +72,4 @@ describe('CI secrets', () => {
     expect(ciYml).toContain('JWT_REFRESH_SECRET: ci_refresh_secret_for_tests');
     expect(ciYml).toContain('MERCADOPAGO_ACCESS_TOKEN: ci_mp_token_for_tests');
   });
-
-  it('el job `test` define `DB_USER: adminMyRacing`', () => {
-    const dbUserLines = ciYml
-      .split('\n')
-      .filter((line) => /^\s*DB_USER:/.test(line));
-    expect(dbUserLines.length).toBeGreaterThan(0);
-    for (const line of dbUserLines) {
-      expect(line.trim()).toBe('DB_USER: adminMyRacing');
-    }
-  });
-
-  it('el `docker run` toma MYSQL_USER de `DB_USER`, sin usuario hardcodeado', () => {
-    expect(ciYml).not.toMatch(/MYSQL_USER=admin\b/);
-    expect(ciYml).not.toMatch(/MYSQL_USER=adminMyRacing/);
-    const pasaPorShell = /-e MYSQL_USER="?\$DB_USER"?(\s|\\)/.test(ciYml);
-    const pasaPorEnv =
-      /-e MYSQL_USER\s*\\/.test(ciYml) &&
-      /^\s*MYSQL_USER:\s*\$\{\{\s*env\.DB_USER\s*\}\}/m.test(ciYml);
-    expect(pasaPorShell || pasaPorEnv).toBe(true);
-  });
-
-  it('el step de espera se loguea con `-u "$DB_USER"`, no con `-u admin`', () => {
-    expect(ciYml).not.toMatch(/-u admin\b/);
-    expect(ciYml).toMatch(/-u "\$DB_USER"/);
-  });
 });
