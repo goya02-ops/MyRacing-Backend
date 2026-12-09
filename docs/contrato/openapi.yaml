@@ -1,0 +1,2188 @@
+# Contrato de la API de MyRacing Backend: fuente de verdad.
+# Todo cambio de ruta, auth, body, respuesta o error se actualiza acá en el mismo PR.
+# Las líneas "TODO:" marcan lo que no se pudo inferir del código.
+openapi: 3.1.0
+info:
+  title: MyRacing Backend API
+  version: 1.0.0
+  description: |
+    Autenticación: `Authorization: Bearer <accessToken>` (JWT HS256, 15 minutos).
+    "Solo admin" exige además `type = admin` en el token.
+
+    Comportamiento común:
+    - Ruta inexistente: 404 `{ "message": "Not Found" }`.
+    - JSON mal formado o error no capturado: 500 `{ "message": "Error interno del servidor" }`.
+    - PUT y PATCH comparten handler: ambos actualizan solo los campos enviados.
+    - CORS: solo los orígenes de `URL_FRONTEND` (admite varios separados por coma).
+servers:
+  - url: http://localhost:3000
+tags:
+  - name: auth
+  - name: users
+  - name: membership
+  - name: simulators
+  - name: categories
+  - name: categories-version
+  - name: circuits
+  - name: circuits-version
+  - name: combinations
+  - name: races
+  - name: race-users
+  - name: payment
+paths:
+  /api/auth/register:
+    post:
+      tags: [auth]
+      summary: Registro de usuario común
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { type: object, required: [userName, realName, email, password], properties: { userName: { type: string, minLength: 3 }, realName: { type: string }, email: { type: string, format: email }, password: { type: string, minLength: 8 } } } }
+      responses:
+        '201':
+          description: 'Usuario creado con sesión iniciada'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  message: { type: string }
+                  user: { $ref: '#/components/schemas/User' }
+                  accessToken: { type: string }
+                  refreshToken: { type: string }
+        '400':
+          description: 'Campo faltante, email inválido, userName o password cortos, o email/userName ya registrado'
+          content: { application/json: { schema: { $ref: '#/components/schemas/AuthFailure' } } }
+        '429':
+          description: 'Más de 3 registros por hora por IP'
+          content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/auth/login:
+    post:
+      tags: [auth]
+      summary: Login con email o userName
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { type: object, required: [emailOrUsername, password], properties: { emailOrUsername: { type: string }, password: { type: string } } } }
+      responses:
+        '200':
+          description: 'Sesión iniciada'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  message: { type: string }
+                  user: { $ref: '#/components/schemas/User' }
+                  accessToken: { type: string }
+                  refreshToken: { type: string }
+        '401':
+          description: 'Credenciales inválidas o campo faltante'
+          content: { application/json: { schema: { $ref: '#/components/schemas/AuthFailure' } } }
+        '429':
+          description: 'Más de 5 intentos en 15 minutos por IP'
+          content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/auth/refresh:
+    post:
+      tags: [auth]
+      summary: Renovar el access token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { type: object, required: [refreshToken], properties: { refreshToken: { type: string } } } }
+      responses:
+        '200':
+          description: 'Token renovado'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  accessToken: { type: string }
+        '403':
+          description: 'Refresh token ausente, revocado, inválido o expirado, o usuario inexistente'
+          content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } }
+        '429':
+          description: 'Más de 10 solicitudes por minuto por IP'
+          content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/auth/logout:
+    post:
+      tags: [auth]
+      summary: Revocar un refresh token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { type: object, required: [refreshToken], properties: { refreshToken: { type: string } } } }
+      responses:
+        '200':
+          description: 'Sesión cerrada (también si el token no existía)'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+        '400':
+          description: 'Refresh token no proporcionado'
+          content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/auth/forgot-password:
+    post:
+      tags: [auth]
+      summary: Pedir el email de recuperación
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { type: object, required: [email], properties: { email: { type: string, format: email } } } }
+      responses:
+        '200':
+          description: 'Mismo mensaje exista o no el email'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+        '400':
+          description: 'Email requerido'
+          content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } }
+        '429':
+          description: 'Más de 5 solicitudes en 15 minutos por IP'
+          content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/auth/reset-password:
+    post:
+      tags: [auth]
+      summary: Cambiar la contraseña con el token del email
+      description: |
+        El token dura 30 minutos y vive en memoria: se pierde si el servidor reinicia.
+        Al cambiar la contraseña se revocan los refresh tokens del usuario.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { type: object, required: [token, newPassword], properties: { token: { type: string }, newPassword: { type: string, minLength: 8 } } } }
+      responses:
+        '200':
+          description: 'Contraseña actualizada'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+        '400':
+          description: 'Datos faltantes, contraseña corta, token inválido o expirado, o usuario inexistente'
+          content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } }
+        '429':
+          description: 'Más de 10 intentos en 15 minutos por IP'
+          content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/users/me:
+    get:
+      tags: [users]
+      summary: Perfil propio
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: 'Perfil'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  data: { $ref: '#/components/schemas/User' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    put:
+      tags: [users]
+      summary: Actualizar el perfil propio
+      description: |
+        `type` se ignora. Cambiar `password` revoca los refresh tokens.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { type: object, properties: { userName: { type: string, minLength: 3 }, realName: { type: string }, email: { type: string, format: email }, password: { type: string, minLength: 8 } } } }
+      responses:
+        '200':
+          description: 'Perfil actualizado'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  data: { $ref: '#/components/schemas/User' }
+        '400':
+          description: 'Email inválido o contraseña corta'
+          content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    patch:
+      tags: [users]
+      summary: Actualizar el perfil propio
+      description: |
+        `type` se ignora. Cambiar `password` revoca los refresh tokens.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { type: object, properties: { userName: { type: string, minLength: 3 }, realName: { type: string }, email: { type: string, format: email }, password: { type: string, minLength: 8 } } } }
+      responses:
+        '200':
+          description: 'Perfil actualizado'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  data: { $ref: '#/components/schemas/User' }
+        '400':
+          description: 'Email inválido o contraseña corta'
+          content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/users:
+    get:
+      tags: [users]
+      summary: Listar usuarios
+      security: [{ bearerAuth: [] }]
+      x-requiere-admin: true
+      parameters:
+        - { $ref: '#/components/parameters/Limit' }
+        - { $ref: '#/components/parameters/Offset' }
+      responses:
+        '200':
+          description: 'Página de usuarios'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  data: { type: array, items: { $ref: '#/components/schemas/User' } }
+                  total: { type: integer }
+                  limit: { type: integer }
+                  offset: { type: integer }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    post:
+      tags: [users]
+      summary: Crear usuario
+      description: |
+        TODO: `type` no se valida en el service; omitirlo responde 500 según un comentario del código. No se infiere qué pasa con un valor fuera del enum.
+      security: [{ bearerAuth: [] }]
+      x-requiere-admin: true
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { type: object, required: [userName, realName, email, password, type], properties: { userName: { type: string, minLength: 3 }, realName: { type: string }, email: { type: string, format: email }, password: { type: string, minLength: 8 }, type: { $ref: '#/components/schemas/UserType' } } } }
+      responses:
+        '201':
+          description: 'Usuario creado'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  data: { $ref: '#/components/schemas/User' }
+        '400':
+          description: 'Campo faltante, email inválido, userName o password cortos, o email/userName ya registrado'
+          content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/users/{id}:
+    get:
+      tags: [users]
+      summary: Obtener usuario
+      security: [{ bearerAuth: [] }]
+      x-requiere-admin: true
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      responses:
+        '200':
+          description: 'Usuario'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  data: { $ref: '#/components/schemas/User' }
+        '400':
+          description: 'ID inválido'
+          content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    put:
+      tags: [users]
+      summary: Actualizar usuario
+      description: |
+        TODO: no se valida que email/userName sigan siendo únicos ni el largo de userName.
+      security: [{ bearerAuth: [] }]
+      x-requiere-admin: true
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { type: object, properties: { userName: { type: string, minLength: 3 }, realName: { type: string }, email: { type: string, format: email }, password: { type: string, minLength: 8 }, type: { $ref: '#/components/schemas/UserType' } } } }
+      responses:
+        '200':
+          description: 'Usuario actualizado'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  data: { $ref: '#/components/schemas/User' }
+        '400':
+          description: 'ID o email inválido, o contraseña corta'
+          content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    patch:
+      tags: [users]
+      summary: Actualizar usuario
+      description: |
+        TODO: no se valida que email/userName sigan siendo únicos ni el largo de userName.
+      security: [{ bearerAuth: [] }]
+      x-requiere-admin: true
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { type: object, properties: { userName: { type: string, minLength: 3 }, realName: { type: string }, email: { type: string, format: email }, password: { type: string, minLength: 8 }, type: { $ref: '#/components/schemas/UserType' } } } }
+      responses:
+        '200':
+          description: 'Usuario actualizado'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  data: { $ref: '#/components/schemas/User' }
+        '400':
+          description: 'ID o email inválido, o contraseña corta'
+          content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    delete:
+      tags: [users]
+      summary: Eliminar usuario
+      security: [{ bearerAuth: [] }]
+      x-requiere-admin: true
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      responses:
+        '200':
+          description: 'Usuario eliminado'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  data: { $ref: '#/components/schemas/User' }
+        '400':
+          description: 'ID inválido'
+          content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/membership:
+    get:
+      tags: [membership]
+      summary: Listar membresía
+      security: [{ bearerAuth: [] }]
+      x-requiere-admin: true
+      responses:
+        '200':
+          description: 'Lista completa, sin paginación'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  data: { type: array, items: { $ref: '#/components/schemas/Membership' } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    post:
+      tags: [membership]
+      summary: Crear membresía
+      description: |
+        TODO: el service no valida el body; no se infiere el status exacto ante campos faltantes o de tipo inválido (previsiblemente 500).
+      security: [{ bearerAuth: [] }]
+      x-requiere-admin: true
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { type: object, required: [dateFrom, price], properties: { dateFrom: { type: string, format: date-time }, price: { type: number } } } }
+      responses:
+        '201':
+          description: 'Creado'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  data: { $ref: '#/components/schemas/Membership' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/membership/current_membership:
+    get:
+      tags: [membership]
+      summary: Precio de membresía vigente (el de dateFrom más reciente)
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: 'Membresía vigente, sin `message`'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/Membership' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404':
+          description: 'No se encontró un precio de membresía configurado.'
+          content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/membership/{id}:
+    get:
+      tags: [membership]
+      summary: Obtener membresía
+      description: |
+        TODO: el id no se valida (se usa parseInt); no se infiere si un id no numérico responde 404 o 500.
+      security: [{ bearerAuth: [] }]
+      x-requiere-admin: true
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      responses:
+        '200':
+          description: 'Encontrado'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  data: { $ref: '#/components/schemas/Membership' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    put:
+      tags: [membership]
+      summary: Actualizar membresía
+      description: |
+        TODO: el id no se valida (se usa parseInt); no se infiere si un id no numérico responde 404 o 500.
+      security: [{ bearerAuth: [] }]
+      x-requiere-admin: true
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { type: object, properties: { dateFrom: { type: string, format: date-time }, price: { type: number } } } }
+      responses:
+        '200':
+          description: 'Actualizado'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  data: { $ref: '#/components/schemas/Membership' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    patch:
+      tags: [membership]
+      summary: Actualizar membresía
+      description: |
+        TODO: el id no se valida (se usa parseInt); no se infiere si un id no numérico responde 404 o 500.
+      security: [{ bearerAuth: [] }]
+      x-requiere-admin: true
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { type: object, properties: { dateFrom: { type: string, format: date-time }, price: { type: number } } } }
+      responses:
+        '200':
+          description: 'Actualizado'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  data: { $ref: '#/components/schemas/Membership' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    delete:
+      tags: [membership]
+      summary: Eliminar membresía
+      description: |
+        TODO: el id no se valida (se usa parseInt); no se infiere si un id no numérico responde 404 o 500.
+      security: [{ bearerAuth: [] }]
+      x-requiere-admin: true
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      responses:
+        '200':
+          description: 'Eliminado'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  data: { $ref: '#/components/schemas/Membership' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/simulators:
+    get:
+      tags: [simulators]
+      summary: Listar simulador
+      security: [{ bearerAuth: [] }]
+      x-requiere-admin: true
+      responses:
+        '200':
+          description: 'Lista completa, sin paginación'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  data: { type: array, items: { $ref: '#/components/schemas/Simulator' } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    post:
+      tags: [simulators]
+      summary: Crear simulador
+      description: |
+        El POST pasa `req.body` completo al service, sin filtrar campos.
+        TODO: el service no valida el body; no se infiere el status exacto ante campos faltantes o de tipo inválido (previsiblemente 500).
+      security: [{ bearerAuth: [] }]
+      x-requiere-admin: true
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { type: object, required: [name, status], properties: { name: { type: string }, status: { type: string } } } }
+      responses:
+        '201':
+          description: 'Creado'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  data: { $ref: '#/components/schemas/Simulator' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/simulators/{id}:
+    get:
+      tags: [simulators]
+      summary: Obtener simulador
+      description: |
+        TODO: el id no se valida (se usa parseInt); no se infiere si un id no numérico responde 404 o 500.
+      security: [{ bearerAuth: [] }]
+      x-requiere-admin: true
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      responses:
+        '200':
+          description: 'Encontrado'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  data: { $ref: '#/components/schemas/SimulatorDetail' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    put:
+      tags: [simulators]
+      summary: Actualizar simulador
+      description: |
+        TODO: el id no se valida (se usa parseInt); no se infiere si un id no numérico responde 404 o 500.
+      security: [{ bearerAuth: [] }]
+      x-requiere-admin: true
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { type: object, properties: { name: { type: string }, status: { type: string } } } }
+      responses:
+        '200':
+          description: 'Actualizado'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  data: { $ref: '#/components/schemas/Simulator' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    patch:
+      tags: [simulators]
+      summary: Actualizar simulador
+      description: |
+        TODO: el id no se valida (se usa parseInt); no se infiere si un id no numérico responde 404 o 500.
+      security: [{ bearerAuth: [] }]
+      x-requiere-admin: true
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { type: object, properties: { name: { type: string }, status: { type: string } } } }
+      responses:
+        '200':
+          description: 'Actualizado'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  data: { $ref: '#/components/schemas/Simulator' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    delete:
+      tags: [simulators]
+      summary: Eliminar simulador
+      description: |
+        TODO: el id no se valida (se usa parseInt); no se infiere si un id no numérico responde 404 o 500.
+      security: [{ bearerAuth: [] }]
+      x-requiere-admin: true
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      responses:
+        '200':
+          description: 'Eliminado'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  data: { $ref: '#/components/schemas/Simulator' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/categories:
+    get:
+      tags: [categories]
+      summary: Listar categoría
+      security: [{ bearerAuth: [] }]
+      x-requiere-admin: true
+      responses:
+        '200':
+          description: 'Lista completa, sin paginación'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  data: { type: array, items: { $ref: '#/components/schemas/Category' } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    post:
+      tags: [categories]
+      summary: Crear categoría
+      description: |
+        El POST pasa `req.body` completo al service, sin filtrar campos.
+        TODO: el service no valida el body; no se infiere el status exacto ante campos faltantes o de tipo inválido (previsiblemente 500).
+      security: [{ bearerAuth: [] }]
+      x-requiere-admin: true
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { type: object, required: [denomination, description, abbreviation], properties: { denomination: { type: string }, description: { type: string }, abbreviation: { type: string } } } }
+      responses:
+        '201':
+          description: 'Creado'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  data: { $ref: '#/components/schemas/Category' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/categories/{id}:
+    get:
+      tags: [categories]
+      summary: Obtener categoría
+      description: |
+        TODO: el id no se valida (se usa parseInt); no se infiere si un id no numérico responde 404 o 500.
+      security: [{ bearerAuth: [] }]
+      x-requiere-admin: true
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      responses:
+        '200':
+          description: 'Encontrado'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  data: { $ref: '#/components/schemas/Category' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    put:
+      tags: [categories]
+      summary: Actualizar categoría
+      description: |
+        TODO: el id no se valida (se usa parseInt); no se infiere si un id no numérico responde 404 o 500.
+      security: [{ bearerAuth: [] }]
+      x-requiere-admin: true
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { type: object, properties: { denomination: { type: string }, description: { type: string }, abbreviation: { type: string } } } }
+      responses:
+        '200':
+          description: 'Actualizado'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  data: { $ref: '#/components/schemas/Category' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    patch:
+      tags: [categories]
+      summary: Actualizar categoría
+      description: |
+        TODO: el id no se valida (se usa parseInt); no se infiere si un id no numérico responde 404 o 500.
+      security: [{ bearerAuth: [] }]
+      x-requiere-admin: true
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { type: object, properties: { denomination: { type: string }, description: { type: string }, abbreviation: { type: string } } } }
+      responses:
+        '200':
+          description: 'Actualizado'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  data: { $ref: '#/components/schemas/Category' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    delete:
+      tags: [categories]
+      summary: Eliminar categoría
+      description: |
+        TODO: el id no se valida (se usa parseInt); no se infiere si un id no numérico responde 404 o 500.
+      security: [{ bearerAuth: [] }]
+      x-requiere-admin: true
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      responses:
+        '200':
+          description: 'Eliminado'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  data: { $ref: '#/components/schemas/Category' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/circuits:
+    get:
+      tags: [circuits]
+      summary: Listar circuito
+      security: [{ bearerAuth: [] }]
+      x-requiere-admin: true
+      responses:
+        '200':
+          description: 'Lista completa, sin paginación'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  data: { type: array, items: { $ref: '#/components/schemas/CircuitWithVersions' } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    post:
+      tags: [circuits]
+      summary: Crear circuito
+      description: |
+        El POST pasa `req.body` completo al service, sin filtrar campos.
+        TODO: el service no valida el body; no se infiere el status exacto ante campos faltantes o de tipo inválido (previsiblemente 500).
+      security: [{ bearerAuth: [] }]
+      x-requiere-admin: true
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { type: object, required: [denomination, description, abbreviation], properties: { denomination: { type: string }, description: { type: string }, abbreviation: { type: string } } } }
+      responses:
+        '201':
+          description: 'Creado'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  data: { $ref: '#/components/schemas/Circuit' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/circuits/{id}:
+    get:
+      tags: [circuits]
+      summary: Obtener circuito
+      description: |
+        TODO: el id no se valida (se usa parseInt); no se infiere si un id no numérico responde 404 o 500.
+      security: [{ bearerAuth: [] }]
+      x-requiere-admin: true
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      responses:
+        '200':
+          description: 'Encontrado'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  data: { $ref: '#/components/schemas/CircuitWithVersions' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    put:
+      tags: [circuits]
+      summary: Actualizar circuito
+      description: |
+        TODO: el id no se valida (se usa parseInt); no se infiere si un id no numérico responde 404 o 500.
+      security: [{ bearerAuth: [] }]
+      x-requiere-admin: true
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { type: object, properties: { denomination: { type: string }, description: { type: string }, abbreviation: { type: string } } } }
+      responses:
+        '200':
+          description: 'Actualizado'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  data: { $ref: '#/components/schemas/Circuit' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    patch:
+      tags: [circuits]
+      summary: Actualizar circuito
+      description: |
+        TODO: el id no se valida (se usa parseInt); no se infiere si un id no numérico responde 404 o 500.
+      security: [{ bearerAuth: [] }]
+      x-requiere-admin: true
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { type: object, properties: { denomination: { type: string }, description: { type: string }, abbreviation: { type: string } } } }
+      responses:
+        '200':
+          description: 'Actualizado'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  data: { $ref: '#/components/schemas/Circuit' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    delete:
+      tags: [circuits]
+      summary: Eliminar circuito
+      description: |
+        TODO: el id no se valida (se usa parseInt); no se infiere si un id no numérico responde 404 o 500.
+      security: [{ bearerAuth: [] }]
+      x-requiere-admin: true
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      responses:
+        '200':
+          description: 'Eliminado'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  data: { $ref: '#/components/schemas/Circuit' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/categories-version:
+    get:
+      tags: [categories-version]
+      summary: Listar versión de categoría
+      security: [{ bearerAuth: [] }]
+      x-requiere-admin: true
+      responses:
+        '200':
+          description: 'Lista completa, sin paginación'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  data: { type: array, items: { $ref: '#/components/schemas/CategoryVersion' } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    post:
+      tags: [categories-version]
+      summary: Crear versión de categoría
+      description: |
+        TODO: el service no valida el body; no se infiere el status exacto ante campos faltantes o de tipo inválido (previsiblemente 500).
+      security: [{ bearerAuth: [] }]
+      x-requiere-admin: true
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { type: object, required: [status, category, simulator], properties: { status: { type: string }, category: { oneOf: [{ type: integer }, { type: object, properties: { id: { type: integer } } }] }, simulator: { oneOf: [{ type: integer }, { type: object, properties: { id: { type: integer } } }] } } } }
+      responses:
+        '201':
+          description: 'Creado'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  data: { $ref: '#/components/schemas/CategoryVersion' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/categories-version/{id}:
+    get:
+      tags: [categories-version]
+      summary: Obtener versión de categoría
+      description: |
+        TODO: el id no se valida (se usa parseInt); no se infiere si un id no numérico responde 404 o 500.
+      security: [{ bearerAuth: [] }]
+      x-requiere-admin: true
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      responses:
+        '200':
+          description: 'Encontrado'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  data: { $ref: '#/components/schemas/CategoryVersion' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    put:
+      tags: [categories-version]
+      summary: Actualizar versión de categoría
+      description: |
+        TODO: el id no se valida (se usa parseInt); no se infiere si un id no numérico responde 404 o 500.
+      security: [{ bearerAuth: [] }]
+      x-requiere-admin: true
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { type: object, properties: { status: { type: string }, category: { oneOf: [{ type: integer }, { type: object, properties: { id: { type: integer } } }] }, simulator: { oneOf: [{ type: integer }, { type: object, properties: { id: { type: integer } } }] } } } }
+      responses:
+        '200':
+          description: 'Actualizado'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  data: { $ref: '#/components/schemas/CategoryVersion' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    patch:
+      tags: [categories-version]
+      summary: Actualizar versión de categoría
+      description: |
+        TODO: el id no se valida (se usa parseInt); no se infiere si un id no numérico responde 404 o 500.
+      security: [{ bearerAuth: [] }]
+      x-requiere-admin: true
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { type: object, properties: { status: { type: string }, category: { oneOf: [{ type: integer }, { type: object, properties: { id: { type: integer } } }] }, simulator: { oneOf: [{ type: integer }, { type: object, properties: { id: { type: integer } } }] } } } }
+      responses:
+        '200':
+          description: 'Actualizado'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  data: { $ref: '#/components/schemas/CategoryVersion' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    delete:
+      tags: [categories-version]
+      summary: Eliminar versión de categoría
+      description: |
+        TODO: el id no se valida (se usa parseInt); no se infiere si un id no numérico responde 404 o 500.
+      security: [{ bearerAuth: [] }]
+      x-requiere-admin: true
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      responses:
+        '200':
+          description: 'Eliminado'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  data: { $ref: '#/components/schemas/CategoryVersion' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/circuits-version:
+    get:
+      tags: [circuits-version]
+      summary: Listar versión de circuito
+      security: [{ bearerAuth: [] }]
+      x-requiere-admin: true
+      responses:
+        '200':
+          description: 'Lista completa, sin paginación'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  data: { type: array, items: { $ref: '#/components/schemas/CircuitVersion' } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    post:
+      tags: [circuits-version]
+      summary: Crear versión de circuito
+      description: |
+        TODO: el service no valida el body; no se infiere el status exacto ante campos faltantes o de tipo inválido (previsiblemente 500).
+      security: [{ bearerAuth: [] }]
+      x-requiere-admin: true
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { type: object, required: [status, circuit, simulator], properties: { status: { type: string }, circuit: { oneOf: [{ type: integer }, { type: object, properties: { id: { type: integer } } }] }, simulator: { oneOf: [{ type: integer }, { type: object, properties: { id: { type: integer } } }] } } } }
+      responses:
+        '201':
+          description: 'Creado'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  data: { $ref: '#/components/schemas/CircuitVersion' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/circuits-version/{id}:
+    get:
+      tags: [circuits-version]
+      summary: Obtener versión de circuito
+      description: |
+        TODO: el id no se valida (se usa parseInt); no se infiere si un id no numérico responde 404 o 500.
+      security: [{ bearerAuth: [] }]
+      x-requiere-admin: true
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      responses:
+        '200':
+          description: 'Encontrado'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  data: { $ref: '#/components/schemas/CircuitVersion' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    put:
+      tags: [circuits-version]
+      summary: Actualizar versión de circuito
+      description: |
+        TODO: el id no se valida (se usa parseInt); no se infiere si un id no numérico responde 404 o 500.
+      security: [{ bearerAuth: [] }]
+      x-requiere-admin: true
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { type: object, properties: { status: { type: string }, circuit: { oneOf: [{ type: integer }, { type: object, properties: { id: { type: integer } } }] }, simulator: { oneOf: [{ type: integer }, { type: object, properties: { id: { type: integer } } }] } } } }
+      responses:
+        '200':
+          description: 'Actualizado'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  data: { $ref: '#/components/schemas/CircuitVersion' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    patch:
+      tags: [circuits-version]
+      summary: Actualizar versión de circuito
+      description: |
+        TODO: el id no se valida (se usa parseInt); no se infiere si un id no numérico responde 404 o 500.
+      security: [{ bearerAuth: [] }]
+      x-requiere-admin: true
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { type: object, properties: { status: { type: string }, circuit: { oneOf: [{ type: integer }, { type: object, properties: { id: { type: integer } } }] }, simulator: { oneOf: [{ type: integer }, { type: object, properties: { id: { type: integer } } }] } } } }
+      responses:
+        '200':
+          description: 'Actualizado'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  data: { $ref: '#/components/schemas/CircuitVersion' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    delete:
+      tags: [circuits-version]
+      summary: Eliminar versión de circuito
+      description: |
+        TODO: borra por referencia, sin buscar antes; no se infiere la respuesta para un id inexistente.
+      security: [{ bearerAuth: [] }]
+      x-requiere-admin: true
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      responses:
+        '200':
+          description: 'Eliminado'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  data: { $ref: '#/components/schemas/CircuitVersion' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/combinations:
+    get:
+      tags: [combinations]
+      summary: Listar combinaciones
+      security: [{ bearerAuth: [] }]
+      x-requiere-admin: true
+      parameters:
+        - { $ref: '#/components/parameters/Limit' }
+        - { $ref: '#/components/parameters/Offset' }
+      responses:
+        '200':
+          description: 'Página de combinaciones'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  data: { type: array, items: { $ref: '#/components/schemas/Combination' } }
+                  total: { type: integer }
+                  limit: { type: integer }
+                  offset: { type: integer }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    post:
+      tags: [combinations]
+      summary: Crear una combinación y sus carreras
+      description: |
+        Genera una carrera cada `raceIntervalMinutes` entre dateFrom y dateTo (inclusive), con cierre de
+        inscripción 15 minutos antes. Máximo 10000 carreras.
+        TODO: lapsNumber y obligatoryStopsQuantity no se validan.
+      security: [{ bearerAuth: [] }]
+      x-requiere-admin: true
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { type: object, required: [dateFrom, dateTo, lapsNumber, obligatoryStopsQuantity, userType, raceIntervalMinutes, categoryVersion, circuitVersion], properties: { dateFrom: { type: string, format: date-time }, dateTo: { type: string, format: date-time }, lapsNumber: { type: integer }, obligatoryStopsQuantity: { type: integer }, userType: { type: string, enum: [common, premium] }, raceIntervalMinutes: { type: number, exclusiveMinimum: 0 }, categoryVersion: { type: integer }, circuitVersion: { type: integer } } } }
+      responses:
+        '201':
+          description: 'Combinación creada (sin la lista de carreras)'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  data: { $ref: '#/components/schemas/Combination' }
+        '400':
+          description: 'dateFrom no anterior a dateTo, userType o intervalo inválido, más de 10000 carreras, o versiones de distinto simulador o inexistentes'
+          content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/combinations/races:
+    get:
+      tags: [combinations]
+      summary: Combinaciones vigentes hoy
+      description: |
+        A pesar de la ruta, devuelve combinaciones, no carreras.
+      security: []
+      responses:
+        '200':
+          description: 'Combinaciones con dateFrom <= ahora <= dateTo'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  data: { type: array, items: { $ref: '#/components/schemas/Combination' } }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/combinations/{id}:
+    get:
+      tags: [combinations]
+      summary: Obtener combinación con sus carreras
+      description: |
+        TODO: el id no se valida (se usa parseInt); no se infiere si un id no numérico responde 404 o 500.
+      security: [{ bearerAuth: [] }]
+      x-requiere-admin: true
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      responses:
+        '200':
+          description: 'Encontrada'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  data: { $ref: '#/components/schemas/CombinationDetail' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    put:
+      tags: [combinations]
+      summary: Actualizar combinación
+      description: |
+        `dateFrom` no se puede cambiar. Extender `dateTo` genera las carreras del tramo nuevo.
+        El simulador solo se valida si llegan categoryVersion y circuitVersion juntos.
+        TODO: acortar dateTo no borra carreras; no se infiere si es intencional.
+        TODO: el id no se valida (se usa parseInt); no se infiere si un id no numérico responde 404 o 500.
+      security: [{ bearerAuth: [] }]
+      x-requiere-admin: true
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { type: object, properties: { dateFrom: { type: string, format: date-time }, dateTo: { type: string, format: date-time }, lapsNumber: { type: integer }, obligatoryStopsQuantity: { type: integer }, userType: { type: string, enum: [common, premium] }, raceIntervalMinutes: { type: number, exclusiveMinimum: 0 }, categoryVersion: { type: integer }, circuitVersion: { type: integer } } } }
+      responses:
+        '200':
+          description: 'Actualizada'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  data: { $ref: '#/components/schemas/Combination' }
+        '400':
+          description: 'Cambio de dateFrom, userType o intervalo inválido, simuladores distintos o extensión de más de 10000 carreras'
+          content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    patch:
+      tags: [combinations]
+      summary: Actualizar combinación
+      description: |
+        `dateFrom` no se puede cambiar. Extender `dateTo` genera las carreras del tramo nuevo.
+        El simulador solo se valida si llegan categoryVersion y circuitVersion juntos.
+        TODO: acortar dateTo no borra carreras; no se infiere si es intencional.
+        TODO: el id no se valida (se usa parseInt); no se infiere si un id no numérico responde 404 o 500.
+      security: [{ bearerAuth: [] }]
+      x-requiere-admin: true
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { type: object, properties: { dateFrom: { type: string, format: date-time }, dateTo: { type: string, format: date-time }, lapsNumber: { type: integer }, obligatoryStopsQuantity: { type: integer }, userType: { type: string, enum: [common, premium] }, raceIntervalMinutes: { type: number, exclusiveMinimum: 0 }, categoryVersion: { type: integer }, circuitVersion: { type: integer } } } }
+      responses:
+        '200':
+          description: 'Actualizada'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  data: { $ref: '#/components/schemas/Combination' }
+        '400':
+          description: 'Cambio de dateFrom, userType o intervalo inválido, simuladores distintos o extensión de más de 10000 carreras'
+          content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    delete:
+      tags: [combinations]
+      summary: Eliminar combinación
+      description: |
+        TODO: el id no se valida (se usa parseInt); no se infiere si un id no numérico responde 404 o 500.
+      security: [{ bearerAuth: [] }]
+      x-requiere-admin: true
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      responses:
+        '200':
+          description: 'Eliminada'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  data: { $ref: '#/components/schemas/Combination' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/races/by-combination/{combination}:
+    get:
+      tags: [races]
+      summary: Carreras pasadas y próximas de una combinación
+      security: []
+      parameters:
+        - { name: combination, in: path, required: true, schema: { type: integer, minimum: 1 } }
+        - { name: previousLimit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 50, default: 5 } }
+        - { name: nextLimit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 50, default: 5 } }
+      responses:
+        '200':
+          description: 'Límites inválidos caen a 5 y se topean en 50'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  data: { type: object, properties: { limitNext: { type: integer }, limitPrev: { type: integer }, previousRaces: { type: array, items: { $ref: '#/components/schemas/RaceWithCount' } }, nextRaces: { type: array, items: { $ref: '#/components/schemas/RaceWithCount' } } } }
+        '400':
+          description: 'ID de combinación inválido'
+          content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/races/by-combination/{combination}/{previousLimit}/{nextLimit}:
+    get:
+      tags: [races]
+      summary: Carreras pasadas y próximas de una combinación
+      description: |
+        Forma histórica; los query params, si vienen, tienen prioridad.
+      security: []
+      parameters:
+        - { name: combination, in: path, required: true, schema: { type: integer, minimum: 1 } }
+        - { name: previousLimit, in: path, required: true, schema: { type: integer, minimum: 1, maximum: 50, default: 5 } }
+        - { name: nextLimit, in: path, required: true, schema: { type: integer, minimum: 1, maximum: 50, default: 5 } }
+      responses:
+        '200':
+          description: 'Límites inválidos caen a 5 y se topean en 50'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  data: { type: object, properties: { limitNext: { type: integer }, limitPrev: { type: integer }, previousRaces: { type: array, items: { $ref: '#/components/schemas/RaceWithCount' } }, nextRaces: { type: array, items: { $ref: '#/components/schemas/RaceWithCount' } } } }
+        '400':
+          description: 'ID de combinación inválido'
+          content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/races:
+    post:
+      tags: [races]
+      summary: Crear carrera
+      description: |
+        El cierre de inscripción debe caer dentro de las fechas de la combinación y antes de la carrera.
+        TODO: el controller acepta `description`, pero la entidad Race no tiene ese campo.
+      security: [{ bearerAuth: [] }]
+      x-requiere-admin: true
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { type: object, required: [raceDateTime, registrationDeadline, combination], properties: { raceDateTime: { type: string, format: date-time }, registrationDeadline: { type: string, format: date-time }, combination: { type: integer } } } }
+      responses:
+        '201':
+          description: 'Creada'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  data: { $ref: '#/components/schemas/Race' }
+        '400':
+          description: 'Campo faltante, id inválido, combinación inexistente o fechas fuera de regla'
+          content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/races/{id}:
+    get:
+      tags: [races]
+      summary: Obtener carrera con combinación e inscripciones
+      security: [{ bearerAuth: [] }]
+      x-requiere-admin: true
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      responses:
+        '200':
+          description: 'Encontrada'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  data: { $ref: '#/components/schemas/RaceDetail' }
+        '400':
+          description: 'ID inválido'
+          content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    put:
+      tags: [races]
+      summary: Actualizar carrera
+      description: |
+        El cierre de inscripción debe caer dentro de las fechas de la combinación y antes de la carrera.
+        TODO: el controller acepta `description`, pero la entidad Race no tiene ese campo.
+      security: [{ bearerAuth: [] }]
+      x-requiere-admin: true
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { type: object, properties: { raceDateTime: { type: string, format: date-time }, registrationDeadline: { type: string, format: date-time }, combination: { type: integer } } } }
+      responses:
+        '200':
+          description: 'Actualizada'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  data: { $ref: '#/components/schemas/Race' }
+        '400':
+          description: 'Campo faltante, id inválido, combinación inexistente o fechas fuera de regla'
+          content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    patch:
+      tags: [races]
+      summary: Actualizar carrera
+      description: |
+        El cierre de inscripción debe caer dentro de las fechas de la combinación y antes de la carrera.
+        TODO: el controller acepta `description`, pero la entidad Race no tiene ese campo.
+      security: [{ bearerAuth: [] }]
+      x-requiere-admin: true
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { type: object, properties: { raceDateTime: { type: string, format: date-time }, registrationDeadline: { type: string, format: date-time }, combination: { type: integer } } } }
+      responses:
+        '200':
+          description: 'Actualizada'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  data: { $ref: '#/components/schemas/Race' }
+        '400':
+          description: 'Campo faltante, id inválido, combinación inexistente o fechas fuera de regla'
+          content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    delete:
+      tags: [races]
+      summary: Eliminar carrera
+      security: [{ bearerAuth: [] }]
+      x-requiere-admin: true
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      responses:
+        '200':
+          description: 'Eliminada'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  data: { $ref: '#/components/schemas/Race' }
+        '400':
+          description: 'ID inválido'
+          content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/race-users/my-races:
+    get:
+      tags: [race-users]
+      summary: Mis inscripciones
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: 'Lista'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  data: { type: array, items: { $ref: '#/components/schemas/RaceUser' } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/race-users/self/{raceId}:
+    delete:
+      tags: [race-users]
+      summary: Darme de baja de una carrera
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: raceId, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        '200':
+          description: 'Baja realizada'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+        '400':
+          description: 'ID inválido'
+          content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404':
+          description: 'No estás inscripto en esa carrera'
+          content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/race-users:
+    get:
+      tags: [race-users]
+      summary: Listar inscripciones
+      security: [{ bearerAuth: [] }]
+      x-requiere-admin: true
+      parameters:
+        - { $ref: '#/components/parameters/Limit' }
+        - { $ref: '#/components/parameters/Offset' }
+      responses:
+        '200':
+          description: 'Página'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  data: { type: array, items: { $ref: '#/components/schemas/RaceUser' } }
+                  total: { type: integer }
+                  limit: { type: integer }
+                  offset: { type: integer }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    post:
+      tags: [race-users]
+      summary: Inscribir un usuario en una carrera
+      description: |
+        startPosition y finishPosition se ignoran en el alta.
+        TODO: no se valida registrationDeadline ni el userType de la combinación.
+      security: [{ bearerAuth: [] }]
+      x-requiere-admin: true
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { type: object, required: [userId, raceId], properties: { userId: { type: integer }, raceId: { type: integer } } } }
+      responses:
+        '201':
+          description: 'Inscripción creada'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  data: { $ref: '#/components/schemas/RaceUser' }
+        '400':
+          description: 'Faltan ids, o usuario o carrera inexistente'
+          content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: 'El usuario ya está inscripto'
+          content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/race-users/by-user:
+    get:
+      tags: [race-users]
+      summary: Inscripciones de un usuario
+      security: [{ bearerAuth: [] }]
+      x-requiere-admin: true
+      parameters:
+        - { name: userId, in: query, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        '200':
+          description: 'Lista'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  data: { type: array, items: { $ref: '#/components/schemas/RaceUser' } }
+        '400':
+          description: 'ID inválido'
+          content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/race-users/{id}:
+    get:
+      tags: [race-users]
+      summary: Obtener inscripción
+      security: [{ bearerAuth: [] }]
+      x-requiere-admin: true
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      responses:
+        '200':
+          description: 'Encontrada'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  data: { $ref: '#/components/schemas/RaceUser' }
+        '400':
+          description: 'ID inválido'
+          content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: 'Race user not found'
+          content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } }
+        '500': { $ref: '#/components/responses/InternalError' }
+    put:
+      tags: [race-users]
+      summary: Actualizar inscripción
+      description: |
+        Un valor 0 o vacío se descarta.
+        TODO: userId y raceId llegan a la entidad con nombres que no son los de sus relaciones (`user`, `race`); no se infiere si tienen efecto.
+      security: [{ bearerAuth: [] }]
+      x-requiere-admin: true
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { type: object, properties: { userId: { type: integer }, raceId: { type: integer }, startPosition: { type: integer }, finishPosition: { type: integer } } } }
+      responses:
+        '200':
+          description: 'Actualizada, sin `data`'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+        '400':
+          description: 'ID inválido'
+          content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: 'RaceUser not found'
+          content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } }
+        '500': { $ref: '#/components/responses/InternalError' }
+    patch:
+      tags: [race-users]
+      summary: Actualizar inscripción
+      description: |
+        Un valor 0 o vacío se descarta.
+        TODO: userId y raceId llegan a la entidad con nombres que no son los de sus relaciones (`user`, `race`); no se infiere si tienen efecto.
+      security: [{ bearerAuth: [] }]
+      x-requiere-admin: true
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { type: object, properties: { userId: { type: integer }, raceId: { type: integer }, startPosition: { type: integer }, finishPosition: { type: integer } } } }
+      responses:
+        '200':
+          description: 'Actualizada, sin `data`'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+        '400':
+          description: 'ID inválido'
+          content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: 'RaceUser not found'
+          content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } }
+        '500': { $ref: '#/components/responses/InternalError' }
+    delete:
+      tags: [race-users]
+      summary: Eliminar inscripción
+      security: [{ bearerAuth: [] }]
+      x-requiere-admin: true
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      responses:
+        '200':
+          description: 'Eliminada, sin `data`'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+        '400':
+          description: 'ID inválido'
+          content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: 'RaceUser not found'
+          content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/payment/create-preference:
+    post:
+      tags: [payment]
+      summary: Crear preferencia de Checkout para la membresía
+      security: [{ bearerAuth: [] }]
+      responses:
+        '201':
+          description: 'Preferencia creada, sin envoltorio `data`'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  preferenceId: { type: string }
+        '400':
+          description: 'El usuario ya es premium o admin'
+          content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500':
+          description: 'Sin precio de membresía, fallo de Mercado Pago o error interno'
+          content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } }
+  /api/payment/process-payment:
+    post:
+      tags: [payment]
+      summary: Cobrar la membresía con tarjeta tokenizada
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { type: object, required: [token, payment_method_id], properties: { token: { type: string }, payment_method_id: { type: string }, issuer_id: { type: string }, installments: { type: integer, default: 1 }, identification_type: { type: string }, identification_number: { type: string } } } }
+      responses:
+        '200':
+          description: 'Aprobado: el usuario pasa a premium'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string }
+                  message: { type: string }
+                  paymentId: { type: integer }
+        '202':
+          description: 'Pago pendiente'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string }
+                  message: { type: string }
+                  paymentId: { type: integer }
+        '400':
+          description: 'Pago rechazado (incluye status y paymentId), datos faltantes, usuario ya premium o admin, o fallo de Mercado Pago'
+          content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: 'Ya hay un pago en curso para el usuario'
+          content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } }
+        '500':
+          description: 'Sin precio de membresía o error interno'
+          content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } }
+  /api/payment/check-payment-status/{id}:
+    get:
+      tags: [payment]
+      summary: Consultar un pago propio
+      description: |
+        Si está aprobado, activa premium.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer }, description: ID del pago en Mercado Pago }
+      responses:
+        '200':
+          description: 'Estado actual'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string }
+                  message: { type: string }
+                  paymentId: { type: integer }
+        '400':
+          description: 'El pago es de otro usuario o no se pudo consultar'
+          content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/payment/wh-mp:
+    post:
+      tags: [payment]
+      summary: Webhook de Mercado Pago
+      description: |
+        Valida `x-signature` y `x-request-id` contra `data.id`. Responde 200 aunque rechace o ignore el aviso.
+        Solo procesa `type=payment`; si el pago está aprobado, activa premium.
+        TODO: la firma se valida con MERCADOPAGO_ACCESS_TOKEN; Mercado Pago indica la clave secreta de Webhooks.
+      security: []
+      parameters:
+        - { name: x-signature, in: header, required: true, schema: { type: string } }
+        - { name: x-request-id, in: header, required: true, schema: { type: string } }
+        - { name: data.id, in: query, required: false, schema: { type: string } }
+        - { name: type, in: query, required: false, schema: { type: string } }
+      requestBody:
+        required: false
+        content:
+          application/json: { schema: { type: object, properties: { type: { type: string }, data: { type: object, properties: { id: { type: string } } } } } }
+      responses:
+        '200': { description: 'Recibido (texto plano)' }
+        '500': { $ref: '#/components/responses/InternalError' }
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+  parameters:
+    Id: { name: id, in: path, required: true, schema: { type: integer, minimum: 1 } }
+    Limit: { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 50, default: 20 } }
+    Offset: { name: offset, in: query, required: false, schema: { type: integer, minimum: 0, default: 0 } }
+  responses:
+    Unauthorized:
+      description: Token ausente, inválido o expirado
+      content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } }
+    Forbidden:
+      description: Se requieren permisos de administrador
+      content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } }
+    NotFound:
+      description: Recurso no encontrado
+      content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } }
+    InternalError:
+      description: Error interno del servidor
+      content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } }
+  schemas:
+    Message: { type: object, properties: { message: { type: string } } }
+    AuthFailure: { type: object, properties: { success: { type: boolean, const: false }, message: { type: string } } }
+    UserType: { type: string, enum: [admin, common, premium] }
+    # Una relación sin cargar se serializa como su id; cargada, como objeto.
+    User:
+      type: object
+      description: Nunca incluye password. TODO confirmar con una respuesta real si aparece `raceUsers`.
+      properties:
+        id: { type: integer }
+        userName: { type: string }
+        realName: { type: string }
+        email: { type: string }
+        type: { $ref: '#/components/schemas/UserType' }
+    Membership:
+      type: object
+      properties:
+        id: { type: integer }
+        dateFrom: { type: string, format: date-time }
+        price: { type: number }
+    Simulator:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        status: { type: string }
+    SimulatorDetail:
+      allOf:
+        - { $ref: '#/components/schemas/Simulator' }
+        - type: object
+          properties:
+            circuits: { type: array, items: { $ref: '#/components/schemas/CircuitVersion' }, description: 'Versiones, con `circuit` cargado' }
+            categories: { type: array, items: { $ref: '#/components/schemas/CategoryVersion' }, description: 'Versiones, con `category` cargado' }
+    Category:
+      type: object
+      properties:
+        id: { type: integer }
+        denomination: { type: string }
+        description: { type: string }
+        abbreviation: { type: string }
+    Circuit:
+      type: object
+      properties:
+        id: { type: integer }
+        denomination: { type: string }
+        description: { type: string }
+        abbreviation: { type: string }
+    CircuitWithVersions:
+      allOf:
+        - { $ref: '#/components/schemas/Circuit' }
+        - type: object
+          properties:
+            circuitVersions: { type: array, items: { $ref: '#/components/schemas/CircuitVersion' } }
+    CategoryVersion:
+      type: object
+      properties:
+        id: { type: integer }
+        status: { type: string }
+        category: { oneOf: [{ type: integer }, { $ref: '#/components/schemas/Category' }] }
+        simulator: { oneOf: [{ type: integer }, { $ref: '#/components/schemas/Simulator' }] }
+    CircuitVersion:
+      type: object
+      properties:
+        id: { type: integer }
+        status: { type: string }
+        circuit: { oneOf: [{ type: integer }, { $ref: '#/components/schemas/Circuit' }] }
+        simulator: { oneOf: [{ type: integer }, { $ref: '#/components/schemas/Simulator' }] }
+    Combination:
+      type: object
+      properties:
+        id: { type: integer }
+        dateFrom: { type: string, format: date-time }
+        dateTo: { type: string, format: date-time }
+        lapsNumber: { type: integer }
+        raceIntervalMinutes: { type: number }
+        obligatoryStopsQuantity: { type: integer }
+        userType: { type: string, enum: [common, premium] }
+        categoryVersion: { oneOf: [{ type: integer }, { $ref: '#/components/schemas/CategoryVersion' }] }
+        circuitVersion: { oneOf: [{ type: integer }, { $ref: '#/components/schemas/CircuitVersion' }] }
+    CombinationDetail:
+      allOf:
+        - { $ref: '#/components/schemas/Combination' }
+        - type: object
+          properties:
+            races: { type: array, items: { $ref: '#/components/schemas/Race' } }
+    Race:
+      type: object
+      properties:
+        id: { type: integer }
+        raceDateTime: { type: string, format: date-time }
+        registrationDeadline: { type: string, format: date-time }
+        combination: { oneOf: [{ type: integer }, { $ref: '#/components/schemas/Combination' }] }
+    RaceWithCount:
+      allOf:
+        - { $ref: '#/components/schemas/Race' }
+        - type: object
+          properties:
+            registeredCount: { type: integer }
+    RaceDetail:
+      allOf:
+        - { $ref: '#/components/schemas/Race' }
+        - type: object
+          properties:
+            raceUsers:
+              type: array
+              items:
+                type: object
+                properties:
+                  id: { type: integer }
+                  registrationDateTime: { type: string, format: date-time }
+                  startPosition: { type: [integer, 'null'] }
+                  finishPosition: { type: [integer, 'null'] }
+                  race: { type: integer }
+                  user: { type: integer }
+    RaceUser:
+      type: object
+      properties:
+        id: { type: integer }
+        startPosition: { type: [integer, 'null'] }
+        finishPosition: { type: [integer, 'null'] }
+        registrationDateTime: { type: string, format: date-time }
+        user:
+          type: object
+          properties:
+            id: { type: integer }
+            userName: { type: string }
+            realName: { type: string }
+            email: { type: string }
+            type: { $ref: '#/components/schemas/UserType' }
+        race:
+          type: object
+          properties:
+            id: { type: integer }
+            raceDateTime: { type: string, format: date-time }
+            registrationDeadline: { type: string, format: date-time }
+            combination:
+              type: object
+              properties:
+                id: { type: integer }
+                circuit: { type: string }
+                category: { type: string }
+                simulator: { type: string }

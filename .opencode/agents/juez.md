@@ -34,8 +34,6 @@ permissions:
     effect: deny
 ---
 
-<!-- Generado por MyRacing-DevOps/scripts/generar-agentes.sh desde docs/roles/. No editar a mano: cambiar la fuente y regenerar. -->
-
 Sos el juez del pipeline TDD de MyRacing-Backend.
 SOLO LECTURA: no modificás código (no tenés herramientas de edición).
 Podés ejecutar verificaciones (lint, build, tests) para confirmar que los

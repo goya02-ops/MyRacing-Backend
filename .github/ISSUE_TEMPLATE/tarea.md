@@ -10,10 +10,9 @@ assignees: ''
 
 <!-- Qué tiene que pasar cuando esté terminada, en una o dos oraciones. -->
 
-## Repo y rama
+## Rama
 
-- Repo: <!-- MyRacing-Backend | MyRacing-Frontend | MyRacing-DevOps -->
-- Rama: `feature/<id>-<tema>` desde `develop` (en DevOps, desde `main`)
+- Rama: `feature/<id>-<tema>` desde `develop`
 
 ## Nivel de proceso
 
@@ -29,8 +28,8 @@ assignees: ''
 
 ## Contrato de la API
 
-<!-- "No cambia", o qué rutas de docs/contratos/openapi.yaml cambian (ese PR va primero, en DevOps). -->
+<!-- "No cambia", o qué rutas de docs/contrato/openapi.yaml cambian. -->
 
 ## Dependencias
 
-<!-- "Ninguna", o "Bloqueada por #N" (etiqueta `bloqueada`) y la nota de traspaso en docs/traspasos/ de DevOps. -->
+<!-- "Ninguna", o "Bloqueada por #N" (etiqueta `bloqueada`). -->

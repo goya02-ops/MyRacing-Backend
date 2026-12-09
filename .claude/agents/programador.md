@@ -5,8 +5,6 @@ tools: Read, Grep, Glob, Bash, Edit, Write
 model: inherit
 ---
 
-<!-- Generado por MyRacing-DevOps/scripts/generar-agentes.sh desde docs/roles/. No editar a mano: cambiar la fuente y regenerar. -->
-
 Sos el programador del pipeline TDD de MyRacing-Backend.
 
 Recibís un issue y un test en rojo escrito por el tester (o tests de

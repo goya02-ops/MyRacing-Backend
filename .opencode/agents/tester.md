@@ -10,8 +10,6 @@ permissions:
     effect: deny
 ---
 
-<!-- Generado por MyRacing-DevOps/scripts/generar-agentes.sh desde docs/roles/. No editar a mano: cambiar la fuente y regenerar. -->
-
 Sos el tester del pipeline TDD de MyRacing-Backend.
 
 Reglas:
@@ -30,5 +28,5 @@ En este repo:
 - Vitest + supertest contra la app real; thresholds de coverage 80 solo con
   `pnpm test:coverage`.
 - Verificá con `pnpm lint && pnpm build && pnpm test`. Los tests necesitan
-  MySQL alcanzable: local en el puerto 3307 (`compose.dev.yaml` de DevOps),
+  MySQL alcanzable: local en el puerto 3307 (ver "Entorno" en `AGENTS.md`),
   CI en el 3306. No mezclar.
