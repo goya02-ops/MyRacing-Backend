@@ -110,7 +110,7 @@ Módulos: `auth`, `user`, `membership`, `simulator`, `category`,
 
 ### PRs y merge
 - Los agentes pueden pushear solo a su rama. Abren el PR como draft y lo pasan a listo cuando los checks están en verde, siempre con confirmación de una persona.
-- develop: 1 aprobación de un integrante distinto del autor. main: 2 aprobaciones de integrantes distintos del autor.
+- develop: sin aprobaciones, alcanza con los checks en verde. main (releases): 2 aprobaciones de integrantes distintos del autor.
 - El merge lo hace una persona con el botón. Sin auto-merge. Ningún agente mergea.
 - Si un check obligatorio falla, no se mergea.
 
