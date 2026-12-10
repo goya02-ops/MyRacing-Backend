@@ -30,6 +30,7 @@ Verificación antes de commitear: `pnpm lint && pnpm build`.
 ## Entorno
 
 Ver `.env.example`: `DB_*`, `JWT_SECRET`, `JWT_REFRESH_SECRET`, `MERCADOPAGO_ACCESS_TOKEN`, `URL_FRONTEND/BACKEND/WEBHOOK_MP`; opcionales `SEED_ADMIN_EMAIL`/`SEED_ADMIN_PASSWORD` (crean el admin inicial al arrancar si no existe).
+* El admin semilla es un usuario de la app, distinto del usuario de MySQL (`DB_USER`). El E2E del front se loguea con él: cambiar los nombres de `SEED_ADMIN_*`, el rol o el momento en que se crea rompe ese E2E. Ese cambio se trabaja en dos issues: la del backend y una del front, bloqueada por la primera, que adapta el E2E.
 * Dev: cualquier MySQL 8 en el puerto **3307**, base `myracing`, usuario `adminMyRacing`. `DB_USER`/`DB_PASSWORD` son obligatorios y sin default: el arranque falla si faltan. Con Docker, exportando antes `MYSQL_PASSWORD` (igual a `DB_PASSWORD`) y `MYSQL_ROOT_PASSWORD` en la shell:
   ```bash
   docker run -d --name myracing-mysql -p 3307:3306 -e MYSQL_DATABASE=myracing -e MYSQL_USER=adminMyRacing -e MYSQL_PASSWORD -e MYSQL_ROOT_PASSWORD mysql:8.0
@@ -96,6 +97,13 @@ Módulos: `auth`, `user`, `membership`, `simulator`, `category`,
 - programador: código mínimo para pasar a verde, refactor y commits atómicos.
 - juez: solo lectura. Veredicto APROBADO o CAMBIOS con archivo:línea. La legibilidad es criterio de veto.
 - Los subagentes no pushean ni abren PRs.
+
+### Qué se testea
+- Sí: lógica de negocio, validaciones, endpoints, permisos y cada bug corregido (el test reproduce el bug antes del fix).
+- No: configuración, variables de entorno, cableado (montaje de rutas, alta de entidades, arranque) ni infraestructura (CI, Docker). No se escriben tests de relleno para subir la cobertura: esos archivos están fuera del cálculo (`sonar.coverage.exclusions` y `coverage.exclude` de `vitest.config.ts`, con la misma lista). Los tests de CI que ya existen (`ci-gate.test.ts`) se mantienen.
+- El nivel Sin pipeline no agrega tests.
+- Cobertura total ≥80% solo en el release `develop` → `main`. En `develop`, Sonar mide la cobertura del código nuevo del PR.
+- El E2E vive en el front y cubre solo los flujos críticos; acá los endpoints se prueban con supertest.
 
 ### Niveles de proceso
 - Completo (lógica de negocio, pagos, auth, contrato): tester → programador → tester → juez. Máximo 3 rondas de juez; después se escala a una persona.
